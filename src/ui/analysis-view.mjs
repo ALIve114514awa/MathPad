@@ -1,4 +1,4 @@
-import { availableProperties } from './analysis-options.mjs';
+import { availableProperties, supportsExactAnalysis } from './analysis-options.mjs';
 import { renderCalculationMath, requestCalculation } from './calculator.mjs';
 
 const states = {
@@ -123,6 +123,7 @@ export function initializeAnalysis({ list, cancelButton, graph, getCurve, prefer
     });
   }
   function calculate(command, curves, open = false) {
+    if (!curves.every(supportsExactAnalysis)) return false;
     const label = { Intersect: '交点', Derivative: '求导' }[command] ?? availableProperties(curves[0]).find(([key]) => key === command)?.[1];
     if (!label) return false;
     const sources = curves.map(curve => curve.name);

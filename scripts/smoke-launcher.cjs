@@ -123,6 +123,27 @@ async function main() {
   await page("document.querySelector('[data-setting=showAxisLabels]').click();document.querySelector('#back-to-workspace').click()");
   await until(() => page(exactTicks), 'Packaged exact-axis setting did not restore the labels');
   log('ROOT EXE SHOWS EXACT SEGMENT AND LINE EQUATIONS ON CREATION, AND TOGGLES FRACTIONAL TICKS');
+  await page("document.querySelector('#reset-view').click()");
+  for (const [offset, [formula, mode]] of [
+    ['tan((x)^(2)+(y)^(2))=1', 'mode-hand'],
+    ['x**4+y**4 == 1', 'mode-python'],
+  ].entries()) {
+    await page(`(() => {
+      document.querySelector('#open-formula').click();
+      document.getElementById(${JSON.stringify(mode)}).click();
+      const input = document.querySelector('#formula-text');
+      input.value = ${JSON.stringify(formula)};
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      document.querySelector('#submit-formula').click();
+    })()`);
+    await until(() => page(`(() => {
+      const rows = document.querySelectorAll('.curve-row');
+      if (document.querySelector('#formula-dialog').open || rows.length !== ${offset + 2}) return false;
+      const name = rows[rows.length - 1].dataset.name;
+      return window.ggbApplet.getObjectType(name) === 'implicitpoly' && window.ggbApplet.isDefined(name);
+    })()`), 'The root EXE did not plot the implicit equation on the first submit: ' + formula);
+  }
+  log('ROOT EXE ACCEPTS GENERAL IMPLICIT EQUATIONS ON THE FIRST SUBMIT');
   const objects=await page('window.ggbApplet.getAllObjectNames()');
   await evaluate(`globalThis.mathPadLaunches=0;${electron}.app.on('second-instance',()=>{globalThis.mathPadLaunches++});true`);
   let launches=0;

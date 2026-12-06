@@ -244,7 +244,7 @@
               <tr><th scope="row">对数</th><td><code>log(x)</code> 是自然对数；<code>log(x, 2)</code> 表示以 2 为底，真数在前；<code>log2(x)</code>、<code>log10(x)</code> 分别以 2、10 为底。</td></tr>
               <tr><th scope="row">三角函数</th><td><code>sin(x)</code>、<code>cos(x)</code>、<code>tan(x)</code>；反三角函数 <code>asin(x)</code>、<code>acos(x)</code>、<code>atan(x)</code>。角度单位为弧度。</td></tr>
               <tr><th scope="row">常数与数值</th><td><code>pi</code>、<code>e</code>、<code>tau</code>（2π）；支持小数和科学计数法，例如 <code>0.5</code>、<code>1e-3</code>。</td></tr>
-              <tr><th scope="row">函数与方程</th><td>可直接写 <code>x**2</code>，也可写 <code>y = x**2</code> 或 <code>lambda x: x**2</code>。含 x、y 的二次方程使用 <code>==</code>，例如 <code>x**2/25 + y**2/9 == 1</code>。</td></tr>
+              <tr><th scope="row">函数与方程</th><td>可直接写 <code>x**2</code>，也可写 <code>y = x**2</code> 或 <code>lambda x: x**2</code>。含 x、y 的方程使用 <code>==</code>，例如 <code>tan(x**2 + y**2) == 1</code>。</td></tr>
             </tbody>
           </table>
           <p>每次输入一条数学表达式，按实数范围绘图。此模式支持上表中的语法子集；暂不支持 <code>import</code>、<code>def</code>、循环、数组、条件表达式、<code>//</code> 和 <code>%</code>。</p>

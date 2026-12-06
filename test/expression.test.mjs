@@ -24,15 +24,27 @@ test('keeps both variables and the equality in conics', () => {
 });
 
 test('rejects malformed formulas, arbitrary commands and unsupported variables', () => {
-  for (const invalid of ['x^', 'y=sin()', 'y=|x', 'y=x=3', 'y=a*x+b', 'Delete(mp1)', 'x^3+y^2=0']) {
+  for (const invalid of ['x^', 'y=sin()', 'y=|x', 'y=x=3', 'y=a*x+b', 'Delete(mp1)', 'x+y', '1=1']) {
     assert.throws(() => compileFormula(invalid), invalid);
   }
 });
 
-test('distinguishes recognized rational implicit equations from handwriting failures', () => {
-  assert.throws(() => compileFormula('((2)/((x)^(2)))+((4)/((y)^(2)))=3'), /含变量分母的隐式方程/);
-  assert.throws(() => compileFormula('2*x^(-2)+4*y^(-2)=3'), /含变量分母的隐式方程/);
+test('compiles general implicit equations with the original denominators and function arguments', () => {
+  for (const source of ['tan((x)^(2)+(y)^(2))=1', 'x^3+y^2=0', 'sqrt(x+y)=x-y', 'ln(x-y)=0', '2*x^(-2)+4*y^(-2)=3']) {
+    assert.equal(compileFormula(source).kind, 'implicit', source);
+  }
+  assert.deepEqual(compileFormula('((2)/((x)^(2)))+((4)/((y)^(2)))=3'), {
+    kind: 'implicit', polynomial: false, expression: '((2/(x^2))+(4/(y^2)))=3',
+  });
   assert.equal(compileFormula('x^2/2+y^2/4=3').kind, 'equation');
   assert.equal(compileFormula('y=2*abs(x)/sqrt(3*x^2-2)').kind, 'function');
   assert.equal(compileFormula('y=-2*abs(x)/sqrt(3*x^2-2)').kind, 'function');
+});
+
+test('keeps jumps of the sign function off the implicit plot path', () => {
+  assert.throws(() => compileFormula('sgn(x-y)=1/2'), /符号函数的跳变/);
+  assert.throws(() => compileFormula('sin(sgn(x+y))=0'), /符号函数的跳变/);
+  assert.throws(() => compileFormula('x^2+y^2=sgn(x)^0'), /符号函数的跳变/);
+  assert.equal(compileFormula('x^2+y^2=sgn(2)').kind, 'equation');
+  assert.equal(compileFormula('y=sgn(x)').kind, 'function');
 });

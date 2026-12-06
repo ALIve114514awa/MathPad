@@ -23,7 +23,12 @@ const geometryProperties = {
 
 export const plotTypes = new Set(['function', ...Object.keys(geometryProperties)]);
 
+export function supportsExactAnalysis(curve) {
+  return curve?.kind !== 'implicit' && plotTypes.has(curve?.type);
+}
+
 export function availableProperties(curve) {
+  if (!supportsExactAnalysis(curve)) return [];
   if (curve.kind !== 'function') return geometryProperties[curve.type] ?? [];
   const degree = curve.construction?.result.drawFormula
     ? ({ line: 1, parabola: 2 }[curve.construction.type] ?? Infinity)

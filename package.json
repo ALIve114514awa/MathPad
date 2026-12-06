@@ -8,7 +8,7 @@
   "license": "UNLICENSED",
   "scripts": {
     "start": "electron .",
-    "test": "node --test",
+    "test": "node --test \"test/**/*.test.*\"",
     "test:app": "electron scripts/smoke-offline.cjs",
     "test:polish": "electron scripts/smoke-polish.cjs",
     "test:edit": "electron scripts/smoke-curve-edit.cjs",

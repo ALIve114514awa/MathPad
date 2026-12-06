@@ -218,7 +218,11 @@ export function createCurveAnalysis(cas) {
       ctx.step(symbolicRules[command] ?? '整理为标准方程，读取所求性质对应的参数，再代入构造条件。');
       return ctx.result;
     }
-    const sources = formulas.map(formula => makeSource(math, parseCurveFormula(formula)));
+    const parsed = formulas.map(parseCurveFormula);
+    if (parsed.some(formula => formula.kind === 'implicit')) {
+      throw new Error('这类隐式曲线目前提供绘图。请选用支持精确分析的曲线。');
+    }
+    const sources = parsed.map(formula => makeSource(math, formula));
     const original = sources.map(({ left, right }) => `${math.source(left)}=${math.source(right)}`);
     ctx.step('写出原式。', undefined, original.join('，'));
     for (const source of sources) {

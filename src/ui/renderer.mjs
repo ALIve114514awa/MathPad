@@ -5,7 +5,7 @@ import { createGraph } from './graph.mjs';
 import { parsePointInput } from './construction.mjs';
 import { constructionDescription, initializeCurveConstruction } from './curve-construction-view.mjs';
 import { initializeGeometry } from './geometry-view.mjs';
-import { availableProperties } from './analysis-options.mjs';
+import { availableProperties, supportsExactAnalysis } from './analysis-options.mjs';
 import { initializeAnalysis } from './analysis-view.mjs';
 import { initializeCalculator, requestCalculation } from './calculator.mjs';
 import { initializeDerivativeGroup } from './derivative-group.mjs';
@@ -253,7 +253,9 @@ function selectionChanged() {
   property.replaceChildren(new Option('曲线特性', ''), ...entries.map(([command, label]) => new Option(label, command)));
   property.disabled = entries.length === 0;
   $('analyze').disabled = true;
-  $('intersect').disabled = selected.size !== 2;
+  const intersect = $('intersect');
+  intersect.disabled = selected.size !== 2 || !Array.from(selected, name => curves.get(name)).every(supportsExactAnalysis);
+  intersect.title = selected.size === 2 && intersect.disabled ? '当前选中的曲线组合暂不支持精确求交。' : '';
   $('differentiate-selected').disabled = selected.size !== 1 || curves.get(name).kind !== 'function';
   if ($('results').ariaBusy === 'false') showText($('analysis-message'), '');
 }

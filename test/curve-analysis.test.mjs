@@ -10,6 +10,10 @@ const analyze = (command, formulas, preferences) => calculate({
 const values = result => result.answers.map(answer => answer.plain);
 const proof = result => result.steps.map(step => [step.text, step.tex, step.plain].join(' ')).join('\n');
 
+test('keeps a general implicit plot out of the exact intersection solver', () => {
+  assert.throws(() => analyze('Intersect', ['tan(x^2+y^2)=1', 'y=0']), /隐式曲线目前提供绘图/);
+});
+
 test('quadratic intersections return exact coordinates and honor the chosen derivation', () => {
   const curves = ['y=x²', 'y=x+2'];
   const byFactor = analyze('Intersect', curves);

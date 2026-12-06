@@ -114,13 +114,20 @@ export function createGraph(api, preferences, axisLayer) {
     },
     plot(formula, rgb) {
       const name = `mp${nextId++}`;
-      const command = formula.kind === 'function' ? `${name}(x)=${formula.expression}` : `${name}:${formula.expression}`;
-      const plotted = run(command, (object, type) => object === name && plotTypes.has(type));
+      const equation = formula.kind !== 'function';
+      const command = equation ? `${name}:${formula.expression}` : `${name}(x)=${formula.expression}`;
+      const plotted = run(command, (object, type) => {
+        if (object !== name) return false;
+        if (type === 'emptyset') throw new Error('这条等式没有可绘制的实点。');
+        return plotTypes.has(type) || (equation && (type === 'implicitpoly' || type === 'point'));
+      });
       if (plotted.length !== 1) throw new Error('未能绘图。请检查公式是否定义了一条有效曲线。');
+      const type = api.getObjectType(name);
       api.setColor(name, ...rgb);
-      api.setLineThickness(name, lineWidth);
+      if (type === 'point') api.setPointSize(name, 5);
+      else api.setLineThickness(name, lineWidth);
       api.setLabelVisible(name, false);
-      return { name, type: api.getObjectType(name), ...formula };
+      return { name, type, ...formula };
     },
     createPoint,
     readPoint,
