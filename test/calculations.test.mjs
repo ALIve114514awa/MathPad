@@ -7,6 +7,29 @@ const calculator = createCalculator(cas);
 const equal = (actual, expected) => assert.ok(cas(actual).eq(expected), `${actual} should equal ${expected}`);
 const value = (result, label) => result.formulas.find((item) => item.label === label)?.expression;
 
+test('decimal literals, irrational values and unsimplified finite sums stay exact', () => {
+  const derivative = calculator.derivative({ formula: '0.125*x^3-0.375*x', point: 'sqrt(2)' });
+  equal(value(derivative, '一阶导函数 f′(x)'), '3/8*(x-1)*(x+1)');
+  assert.match(value(derivative, '一阶导函数 f′(x)'), /\(-1\+x\)/);
+  assert.match(value(derivative, '一阶导函数 f′(x)'), /\(1\+x\)/);
+  const sequence = calculator.sequence({ mode: 'arithmetic', first: '0.125', step: '0.2', count: 2 });
+  equal(value(sequence, '第 2 项'), '13/40');
+  equal(value(sequence, '前 2 项和'), '9/20');
+  assert.ok(sequence.formulas.every(item => !Object.hasOwn(item, 'approximate') && !item.expression.includes('.')));
+  const unevaluated = calculator.sequence({ mode: 'general', term: 'sin(n)', count: 120 });
+  assert.equal(value(unevaluated, '前 120 项和的代入式'), 'sum(sin(k),k,1,120)');
+});
+
+test('derivative teaching shares exact values and respects holes in the original function', () => {
+  const result = calculator.lesson({ formula: 'x^2', derivative: '2*x', point: '1/3', step: '1/10' });
+  assert.deepEqual([result.y, result.slope, result.secantSlope, result.deltaY], ['1/9', '2/3', '23/30', '23/300']);
+  assert.equal(result.tangent, 'y − 1/9 = (2/3)(x − 1/3)');
+  assert.deepEqual(result.sides[1], ['17/30', '23/30']);
+  const hole = calculator.lesson({ formula: '(x^2-1)/(x-1)', derivative: '1', point: '1', step: '1/10' });
+  assert.equal(hole.pointDefined, false);
+  assert.equal(hole.tangent, undefined);
+});
+
 test('sequence formulas preserve exact fractions and handle equal-ratio and recurrence boundary cases', () => {
   const arithmetic = calculator.sequence({ mode: 'arithmetic', first: '2', step: '3', count: 10 });
   equal(value(arithmetic, '第 10 项'), '29'); equal(value(arithmetic, '前 10 项和'), '155');

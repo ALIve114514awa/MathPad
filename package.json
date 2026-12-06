@@ -13,6 +13,7 @@
     "test:polish": "electron scripts/smoke-polish.cjs",
     "test:edit": "electron scripts/smoke-curve-edit.cjs",
     "test:python": "electron scripts/smoke-python.cjs",
+    "test:construction": "electron scripts/smoke-construction.cjs",
     "test:settings": "electron scripts/smoke-settings.cjs",
     "test:tray": "electron scripts/smoke-tray.cjs",
     "test:launcher": "node scripts/smoke-launcher.cjs",

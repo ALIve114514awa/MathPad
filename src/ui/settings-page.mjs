@@ -1,3 +1,5 @@
+import { analysisMethods } from './analysis-options.mjs';
+
 const $ = id => document.getElementById(id);
 const numeric = new Set(['retractDelay', 'sidebarWidth', 'lessonWidth', 'lineWidth', 'lessonDuration']);
 
@@ -12,6 +14,16 @@ function readLegacyWidths() {
 
 export function initializeSettings(onChange) {
   const bridge = window.mathPadSettings;
+  const methods = $('analysis-methods');
+  for (const [key, [label, choices]] of Object.entries(analysisMethods)) {
+    const row = document.createElement('label');
+    row.className = 'setting-row';
+    const select = document.createElement('select');
+    select.dataset.setting = key;
+    select.append(...choices.map(([value, text]) => new Option(text, value)));
+    row.append(label, select);
+    methods.append(row);
+  }
   const controls = Array.from(document.querySelectorAll('[data-setting]'));
   const error = $('settings-error');
   const status = $('settings-status');
@@ -30,6 +42,7 @@ export function initializeSettings(onChange) {
       else control.value = String(value);
     }
     document.querySelector('[data-setting="retractDelay"]').disabled = !values.retractBall;
+    document.querySelector('[data-setting="showAxisLabels"]').disabled = !values.showAxes;
   }
 
   function apply(next) {

@@ -11,15 +11,20 @@ Math Pad 是用于 Windows 10 / 11 x64 的 Electron 数学工作台，面向 PPT
 - 主窗口生命周期、单实例、托盘和本地资源路由在 `src/main.cjs`。新增本地页面资源时，将对应路径加入这里的资源映射。
 - 悬浮球窗口和拖动入口在 `src/floating-window.cjs`，吸附和收起在 `src/floating-dock.cjs`，外观和输入事件在 `src/ui/floating.*`。悬浮球置顶且不抢焦点。默认启动只显示屏幕左边缘的悬浮球，点击球或托盘图标才打开工作台。
 - `src/settings.cjs` 负责校验和持久化设置。设置页和托盘的「启用悬浮窗」都使用 `showBall`。设置和悬浮球位置保存在 Electron 用户配置目录，分别使用 `settings.json` 和 `floating-window.json`。
-- 工作台由 `src/ui/renderer.mjs` 协调，绘图和曲线分析在 `src/ui/graph.mjs`。公式处理复用 `src/ui/expression.mjs`、`src/ui/mathml.mjs` 和 `src/ui/python-expression.mjs`。Python 模式使用本地表达式解析器，支持直接输入 `sin(x)`、`sqrt(x)`。
+- 工作台由 `src/ui/renderer.mjs` 协调。`src/ui/curve-analysis.mjs` 是教材推导的计算入口，由计算线程调用。`src/ui/graph.mjs` 负责绘制曲线和标记已得出的结果。公式处理复用 `src/ui/expression.mjs`、`src/ui/mathml.mjs` 和 `src/ui/python-expression.mjs`。Python 模式使用本地表达式解析器，支持直接输入 `sin(x)`、`sqrt(x)`。
 - 数列与求导的界面入口在 `src/ui/calculator.mjs`，计算通过 `calculation-worker.js` 调用 `calculations.mjs`。导数教学的图像联动和公式分组分别在 `src/ui/derivative-lesson.mjs` 和 `src/ui/derivative-group.mjs`。
+
+## 精确数学输出
+
+- 程序生成并展示的数学结果一律使用精确式，包括坐标轴数字、点坐标、方程、分析结论和推导过程。能约分就约分，适合因式分解就保留可核验的因式乘积。整数、最简分数、根式和含 π 等常数的表达式均可作为答案。
+- 计算按用户输入的十进制原文构造有理数。化简时保留原式的定义域与成立条件。暂时无法化简或验证时，显示所用公式、已知量的代入和待求条件。浮点值仅供内部绘图、拖动和动画使用。图上自由取点的坐标用点的符号表示，直到用户输入精确坐标。
 
 ## 开发与验证
 
 - 使用 Node.js 24。PowerShell 中可用 `npm.cmd ci` 安装锁定依赖，`npm.cmd start` 运行源码，`npm.cmd test` 运行单元测试。集成检查的入口列在 [开发与打包](docs/DEVELOPMENT.md)。
 - 小改动做一次与修改直接相关的验证即可。按改动风险选择单元测试或定向界面检查，涉及多个模块或交付流程时扩大验证范围。
 - 验证启动、设置、托盘或窗口行为时使用独立的临时用户配置。现有集成脚本会建立隔离配置，手动启动可传入 `--user-data-dir=<临时目录>`。
-- 绘图、键盘输入、排版和计算都在本地运行。GeoGebra 离线资源与校验清单在 `vendor/geogebra/`。手写使用 WIRIS 在线演示，服务不可用时可切换到键盘输入。
+- 绘图、画点和连线、键盘输入、排版和计算都在本地运行。GeoGebra 离线资源与校验清单在 `vendor/geogebra/`。手写使用 WIRIS 在线演示，画板下方始终可以直接输入。
 
 ## 便携版与提交
 

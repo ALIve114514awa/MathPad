@@ -2,25 +2,9 @@ import { lessonLineColors } from './graph.mjs';
 
 const roles = ['原函数 f(x)', '一阶导函数 f′(x)', '二阶导函数 f″(x)', '三阶导函数 f‴(x)', '四阶导函数 f⁽⁴⁾(x)'];
 const lines = [
-  { key: 'tangent', label: '切线', undefinedText: '此处切线未定义' },
-  { key: 'secant', label: '割线', undefinedText: '当前割线未定义' },
+  { key: 'tangent', label: '切线' },
+  { key: 'secant', label: '割线' },
 ];
-
-function number(value) {
-  return String(Number(value.toPrecision(7))).replaceAll('-', '−');
-}
-
-function difference(variable, value) {
-  if (value === 0) return variable;
-  return `${variable} ${value < 0 ? '+' : '−'} ${number(Math.abs(value))}`;
-}
-
-function equation(a, y, slope) {
-  if (slope === 0) return `y = ${number(y)}`;
-  const factor = slope === 1 ? '' : slope === -1 ? '−' : number(slope);
-  const x = a === 0 ? `${factor}x` : `${factor}(${difference('x', a)})`;
-  return `${difference('y', y)} = ${x}`;
-}
 
 function textRow(tag, color, label) {
   const row = document.createElement(tag);
@@ -56,21 +40,16 @@ export function initializeDerivativeGroup(preview) {
   function updateLines(state) {
     lineState = state;
     if (!group) return;
-    for (const { key, undefinedText, displays } of group.lines) {
+    for (const { key, displays } of group.lines) {
       const line = state?.[key];
       for (const { row, value, note } of displays) {
         row.hidden = !line;
         if (!line) continue;
         row.dataset.unavailable = String(!line.valid);
         row.dataset.hiddenOnPlot = String(line.valid && !line.visible);
-        value.textContent = line.valid ? equation(state.a, state.y, line.slope) : undefinedText;
-        const notes = [];
-        if (line.valid && !(line.slope === 0 ? [state.y] : [state.a, state.y, line.slope]).every(Number.isSafeInteger)) {
-          notes.push('数值近似');
-        }
-        if (line.valid && !line.visible) notes.push('图上已隐藏');
-        note.textContent = notes.join(' · ');
-        note.hidden = !notes.length;
+        value.textContent = line.equation;
+        note.textContent = line.valid && !line.visible ? '图上已隐藏' : '';
+        note.hidden = !note.textContent;
       }
     }
   }

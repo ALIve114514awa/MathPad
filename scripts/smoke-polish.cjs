@@ -77,7 +77,7 @@ async function verify(win) {
   log('SIDEBAR POINTER, KEYBOARD AND PREFERENCE RESTORE PASSED');
 
   async function add(formula) {
-    await click('open-formula'); await click('mode-keyboard');
+    await click('open-formula');
     await js(`(() => { const input=document.querySelector('#formula-text'); input.value=${JSON.stringify(formula)}; input.dispatchEvent(new Event('input')); })()`);
     await click('submit-formula'); await wait("!document.querySelector('#formula-dialog').open", 'Formula did not plot');
   }

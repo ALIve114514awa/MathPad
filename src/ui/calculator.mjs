@@ -2,6 +2,32 @@ import { compileFormula } from './expression.mjs';
 
 const $ = (id) => document.getElementById(id);
 
+export function renderCalculationMath(element, text, fallback) {
+  if (text && window.katex) window.katex.render(text, element, { throwOnError: false, trust: false, maxExpand: 500 });
+  else element.textContent = fallback ?? text;
+}
+
+export function requestCalculation(kind, input, timeoutMessage = '本次计算超过 10 秒，已停止。请简化表达式后重试。') {
+  let finish;
+  const promise = new Promise(resolve => {
+    let worker, timer;
+    finish = data => {
+      clearTimeout(timer);
+      if (worker) { worker.onmessage = worker.onerror = null; worker.terminate(); worker = undefined; }
+      resolve(data);
+    };
+    const failed = () => finish({ error: '无法启动本地计算组件，请重新打开程序后重试。' });
+    try {
+      worker = new Worker('/calculation-worker.js');
+      worker.onmessage = ({ data }) => finish(data);
+      worker.onerror = failed;
+      timer = setTimeout(() => finish({ error: timeoutMessage }), 10000);
+      worker.postMessage({ kind, input });
+    } catch { failed(); }
+  });
+  return { promise, cancel: () => finish({ cancelled: true }) };
+}
+
 export function initializeCalculator(plot, { onDerivative = () => {}, onEdit = () => {}, onWorkspace = () => {} } = {}) {
   const jobs = new Map();
   let derivativeSource;
@@ -24,15 +50,20 @@ export function initializeCalculator(plot, { onDerivative = () => {}, onEdit = (
   }
   for (const button of document.querySelectorAll('[data-panel]')) button.onclick = () => panel(button.dataset.panel);
 
-  function math(element, text, fallback) {
-    if (window.katex) window.katex.render(text, element, { throwOnError: false, trust: false, maxExpand: 500 });
-    else element.textContent = fallback ?? text;
-  }
+  const math = renderCalculationMath;
 
   function render(kind, result, sourceName) {
     const output = $(`${kind}-output`);
     output.dataset.stale = 'false';
     output.replaceChildren();
+    if (result.constraints) {
+      const notice = document.createElement('p');
+      notice.className = 'calculation-notice';
+      const formula = document.createElement('span');
+      math(formula, result.constraints.tex, result.constraints.plain);
+      notice.append('原式的定义条件 ', formula);
+      output.append(notice);
+    }
     for (const formula of result.formulas) {
       const card = document.createElement('section');
       card.className = 'formula-card';
@@ -40,12 +71,9 @@ export function initializeCalculator(plot, { onDerivative = () => {}, onEdit = (
       const value = document.createElement('div'); value.className = 'formula-math'; value.dataset.expression = formula.expression;
       math(value, formula.tex, formula.expression);
       card.append(label, value);
-      if (formula.approximate && formula.approximate !== formula.expression) {
-        const approximation = document.createElement('small'); approximation.textContent = `数值近似 ≈ ${formula.approximate}`; card.append(approximation);
-      }
       output.append(card);
     }
-    if (kind === 'derivative') {
+    if (kind === 'derivative' && result.teaching) {
       const button = document.createElement('button'); button.type = 'button'; button.textContent = '重新同步图像';
       button.onclick = () => {
         if (output.dataset.stale === 'true') { $('derivative-status').textContent = '输入已修改，请先计算再同步。'; return; }
@@ -68,13 +96,17 @@ export function initializeCalculator(plot, { onDerivative = () => {}, onEdit = (
       output.append(actions);
     }
     if (result.steps.length) {
-      const heading = document.createElement('h2'); heading.textContent = '计算步骤'; output.append(heading);
+      const proof = document.createElement('details');
+      proof.className = 'analysis-proof';
+      proof.open = Boolean(result.partial);
+      const heading = document.createElement('summary'); heading.textContent = '查看推导';
       const steps = document.createElement('ol'); steps.className = 'calculation-steps';
       for (const step of result.steps) {
         const item = document.createElement('li'); item.append(document.createTextNode(step.text));
-        const formula = document.createElement('div'); formula.className = 'formula-math'; math(formula, step.tex); item.append(formula); steps.append(item);
+        const formula = document.createElement('div'); formula.className = 'formula-math'; math(formula, step.tex, step.plain); item.append(formula); steps.append(item);
       }
-      output.append(steps);
+      proof.append(heading, steps);
+      output.append(proof);
     }
     if (result.terms?.length) {
       const table = document.createElement('table'); table.className = 'terms-table';
@@ -89,7 +121,7 @@ export function initializeCalculator(plot, { onDerivative = () => {}, onEdit = (
 
   function finish(kind) {
     const job = jobs.get(kind);
-    if (job) { clearTimeout(job.timer); job.worker.onmessage = job.worker.onerror = null; job.worker.terminate(); jobs.delete(kind); }
+    if (job) { job.cancel(); jobs.delete(kind); }
     $(`${kind}-form`).querySelector('[type="submit"]').disabled = false;
     document.querySelector(`[data-cancel-calculation="${kind}"]`).hidden = true;
   }
@@ -104,11 +136,10 @@ export function initializeCalculator(plot, { onDerivative = () => {}, onEdit = (
     status.dataset.state = 'loading';
     $(`${kind}-form`).querySelector('[type="submit"]').disabled = true;
     document.querySelector(`[data-cancel-calculation="${kind}"]`).hidden = false;
-    const worker = new Worker('/calculation-worker.js');
-    const timer = setTimeout(() => { finish(kind); status.textContent = '本次计算超过 10 秒，已停止。请简化表达式或减少项数后重试。'; }, 10000);
-    jobs.set(kind, { worker, timer });
-    worker.onmessage = ({ data }) => {
-      if (jobs.get(kind)?.worker !== worker) return;
+    const job = requestCalculation(kind, input, '本次计算超过 10 秒，已停止。请简化表达式或减少项数后重试。');
+    jobs.set(kind, job);
+    void job.promise.then(data => {
+      if (jobs.get(kind) !== job) return;
       finish(kind);
       status.textContent = data.error ? `计算未完成：${data.error}` : '';
       status.dataset.state = data.error ? 'error' : 'ready';
@@ -116,9 +147,7 @@ export function initializeCalculator(plot, { onDerivative = () => {}, onEdit = (
         render(kind, data.result, sourceName);
         if (kind === 'derivative') onDerivative(data.result, sourceName);
       }
-    };
-    worker.onerror = () => { finish(kind); status.textContent = '无法启动本地计算组件，请重新打开程序后重试。'; };
-    worker.postMessage({ kind, input });
+    });
   }
   for (const kind of ['sequence', 'derivative']) {
     $(`${kind}-form`).onsubmit = (event) => { event.preventDefault(); calculate(kind); };

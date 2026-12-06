@@ -1,25 +1,47 @@
 import { normalizeFormula, parseExpression } from './expression.mjs';
+import { createAnalysisMath } from './analysis-algebra.mjs';
+import { describeConditions, domainConditions, testConditions } from './analysis-domain.mjs';
+import { exactNumerals, expressionText, hasDecimal, toCAS, visit } from './exact-math.mjs';
+import { lessonDivisors } from './derivative-model.mjs';
 
-function toCAS(node) {
-  if (node.op) return `(${toCAS(node.left)}${node.op}${toCAS(node.right)})`;
-  if (node.child) return `(${node.sign}${toCAS(node.child)})`;
-  if (node.args) {
-    const args = node.args.map(toCAS);
-    if (node.call === 'ln') return `log(${args[0]})`;
-    if (node.call === 'lg') return `(log(${args[0]})/log(10))`;
-    if (node.call === 'log') return `(log(${args[1]})/log(${args[0]}))`;
-    if (node.call === 'exp') return `(e^(${args[0]}))`;
-    if (node.call === 'nroot') return `((${args[0]})^(1/(${args[1]})))`;
-    return `${node.call === 'sgn' ? 'sign' : node.call}(${args.join(',')})`;
-  }
-  return node.variable ?? node.number ?? (node.constant === 'π' ? 'pi' : 'e');
+const derivativeVariables = ['x', 'a', 'b', 'c', 'k', 'm', 'n', 'p', 'q', 'r'];
+const nonReal = /\b(?:NaN|Infinity|undefined|i)\b|∞/;
+
+function sourceValues(math, source) {
+  const conditions = domainConditions(math, [source]);
+  const boundaries = [];
+  visit(source, node => { if (['abs', 'sgn'].includes(node.call)) boundaries.push(node.args[0]); });
+  return {
+    conditions,
+    at(x) {
+      const defined = testConditions(math, conditions, { x });
+      if (defined !== true) return { defined };
+      const value = math.at(source, { x });
+      return nonReal.test(value) ? { defined: false } : { defined, value };
+    },
+    atBoundary(x) {
+      return boundaries.some(node => math.equals(math.at(node, { x })));
+    },
+  };
 }
 
-function visit(node, callback) {
-  callback(node);
-  if (node.child) visit(node.child, callback);
-  if (node.op) { visit(node.left, callback); visit(node.right, callback); }
-  if (node.args) for (const argument of node.args) visit(argument, callback);
+function derivativeValue(math, derivative, x) {
+  const node = parseExpression(expressionText(derivative), derivativeVariables);
+  return sourceValues(math, node).at(x);
+}
+
+function lineEquation(math, a, y, slope) {
+  function difference(variable, value) {
+    const sign = math.sign(value);
+    if (sign === 0) return variable;
+    if (sign === -1) return `${variable} + ${expressionText(math.simplify(`-(${value})`))}`;
+    return `${variable} − ${sign === 1 ? expressionText(value) : `(${expressionText(value)})`}`;
+  }
+  if (math.equals(slope)) return `y = ${expressionText(y)}`;
+  const factor = math.equals(slope, '1') ? '' : math.equals(slope, '-1') ? '−'
+    : /^-?\d+$/.test(slope) ? slope.replace('-', '−') : `(${expressionText(slope)})`;
+  const x = math.equals(a) ? `${factor}x` : `${factor}(${difference('x', a)})`;
+  return `${difference('y', y)} = ${x}`;
 }
 
 const ruleNames = {
@@ -33,14 +55,17 @@ const ruleNames = {
 };
 
 export function createCalculator(cas) {
+  const math = createAnalysisMath(cas);
   const expression = (text, variables = []) => toCAS(parseExpression(text, variables));
-  const exact = (text) => cas(text).text();
-  const tex = (text) => cas(text).toTeX();
-  const entry = (label, text) => ({ label, expression: exact(text), tex: tex(text) });
-  const approx = (text) => {
-    const number = Number(cas(text).evaluate().text());
-    return Number.isFinite(number) ? Number(number.toPrecision(12)).toString() : undefined;
+  const exact = (text) => {
+    const result = cas(text).text();
+    return hasDecimal(result) ? text : result;
   };
+  const tex = (text) => {
+    const result = math.tex(text);
+    return hasDecimal(result) ? undefined : result;
+  };
+  const entry = (label, text) => ({ label, expression: exact(text), tex: tex(text) });
   const integer = (value) => {
     const count = Number(value);
     if (!Number.isInteger(count) || count < 1 || count > 1000) throw new Error('项数 N 请输入 1 到 1000 的整数。');
@@ -51,66 +76,79 @@ export function createCalculator(cas) {
     order = Number(order);
     if (!Number.isInteger(order) || order < 1 || order > 4) throw new Error('求导阶数请选择 1 到 4 阶。');
     const normalized = normalizeFormula(formula).replace(/^(?:y|[a-z]\(x\))=/, '');
-    const ast = parseExpression(normalized, ['x', 'a', 'b', 'c', 'k', 'm', 'n', 'p', 'q', 'r']);
+    const ast = parseExpression(normalized, derivativeVariables);
+    const evaluated = sourceValues(math, ast);
     const source = toCAS(ast);
     const output = { formulas: [entry('原函数 f(x)', source)], steps: [], notices: [], plots: [] };
+    const restrictions = evaluated.conditions.filter(condition => testConditions(math, [condition], {}) !== true);
+    if (restrictions.length) {
+      const conditions = describeConditions(math, restrictions);
+      output.constraints = { tex: conditions.every(rule => rule.tex) ? conditions.map(rule => rule.tex).join(',\\ ') : undefined,
+        plain: conditions.map(rule => rule.plain.replace('!=', '≠').replace('>=', '≥')).join('，') };
+    }
     const seen = new Set();
     visit(ast, (node) => {
       const rule = ruleNames[node.op ?? node.call];
       const body = toCAS(node);
       if (!rule || !/\bx\b/.test(body) || seen.has(body) || output.steps.length >= 10) return;
       seen.add(body);
-      const result = cas.diff(body, 'x').text();
-      output.steps.push({ text: rule, tex: `\\frac{d}{dx}\\left(${tex(body)}\\right)=${tex(result)}` });
+      let result;
+      try { result = cas.diff(body, 'x').text(); } catch { return; }
+      const left = tex(body), right = tex(result);
+      output.steps.push({ text: rule, tex: left && right ? `\\frac{d}{dx}\\left(${left}\\right)=${right}` : undefined,
+        plain: `对 ${body} 求导` });
     });
-    let derived = source;
+    let derived = source, firstDerivative;
     for (let index = 1; index <= order; index++) {
-      derived = cas.diff(derived, 'x').text();
-      if (/\bdiff\(/.test(derived)) throw new Error('此表达式暂不能给出显式导函数，请简化后再试。');
+      let result;
+      try { result = cas.diff(derived, 'x').text(); } catch {}
+      if (!result || hasDecimal(result) || /\bdiff\(/.test(result)) {
+        output.partial = true;
+        output.formulas.push({ label: `第 ${index} 阶导数待化简`, expression: `d/dx [${derived}]`,
+          tex: tex(derived) && `\\frac{d}{dx}\\left[${tex(derived)}\\right]` });
+        output.notices.push('按原函数的定义域继续运用求导法则。');
+        return output;
+      }
+      derived = math.polynomial(result) ? math.factored(result) : result;
+      firstDerivative ??= derived;
       output.formulas.push(entry(index === 1 ? '一阶导函数 f′(x)' : `${index} 阶导函数`, derived));
     }
-    const graphFormula = (text) => text.replace(/\blog\(/g, 'ln(').replace(/\bsign\(/g, 'sgn(').replace(/\bpi\b/g, 'π');
-    output.plots.push({ label: '绘制原函数', formula: graphFormula(source) });
-    output.plots.push({ label: '绘制导函数', formula: graphFormula(derived) });
+    output.plots.push({ label: '绘制原函数', formula: exactNumerals(normalized) });
+    output.plots.push({ label: '绘制导函数', formula: expressionText(derived) });
+    const location = point.trim() ? sourceValues(math, parseExpression(point, [])).at('0') : { defined: true, value: '0' };
+    const { value: x0, defined: pointDefined } = location;
     output.teaching = {
-      source: normalized,
-      derivative: graphFormula(output.formulas[1].expression),
-      point: point.trim() ? Number(approx(expression(point))) : 0,
+      source: exactNumerals(normalized),
+      derivative: expressionText(firstDerivative),
+      point: pointDefined ? math.plotValue(x0) : undefined,
+      pointExpression: pointDefined ? expressionText(x0) : '0',
       order,
     };
     output.notices.push('公式在原函数的实数可导区间成立。a、b、c、k、m、n、p、q、r 视为常数；三角函数使用弧度。');
     if (point.trim()) {
-      const x0 = expression(point);
-      const withPoint = (body) => cas(body).sub('x', x0);
       const hasParameters = cas(source).variables().some((variable) => variable !== 'x');
       try {
-        visit(ast, (node) => {
-          const value = (part) => Number(withPoint(toCAS(part)).evaluate().text());
-          const zero = (part) => withPoint(toCAS(part)).eq(0);
-          if (node.op === '/' && zero(node.right)) throw new Error('原式的分母为零');
-          if (node.op === '^' && zero(node.left) && value(node.right) <= 0) throw new Error('原式包含未定义的幂');
-          if ((node.call === 'abs' || node.call === 'sgn') && zero(node.args[0])) throw new Error('此点位于绝对值或符号函数的分界，需用导数定义单独判断');
-          if (['ln', 'lg', 'log'].includes(node.call)) {
-            if (value(node.args.at(-1)) <= 0) throw new Error('对数真数须大于零');
-            if (node.call === 'log' && (value(node.args[0]) <= 0 || withPoint(toCAS(node.args[0])).eq(1))) throw new Error('对数底数须大于零且不等于一');
-          }
-          if (node.call === 'sqrt' && value(node.args[0]) < 0) throw new Error('偶次根式在此点没有实数值');
-          if (node.call === 'tan' && withPoint(`cos(${toCAS(node.args[0])})`).eq(0)) throw new Error('正切函数在此点没有定义');
-        });
-        const y0 = withPoint(source).text();
-        const slope = withPoint(cas.diff(source, 'x').text()).text();
-        const value = withPoint(derived).text();
-        for (const item of [y0, slope, value]) {
-          if (/\b(?:NaN|Infinity|undefined|i)\b|∞/.test(item)) throw new Error('该点没有有限的实数导数，或不在原函数定义域内');
+        if (!pointDefined) throw new Error('取值点须为实数');
+        const original = evaluated.at(x0);
+        if (original.defined === false) throw new Error('该点不在原函数实数定义域内');
+        if (evaluated.atBoundary(x0)) throw new Error('此点位于绝对值或符号函数的分界，需用导数定义判断');
+        const first = derivativeValue(math, firstDerivative, x0);
+        const requested = order === 1 ? first : derivativeValue(math, derived, x0);
+        if (original.defined !== true || requested.defined !== true || first.defined !== true) {
+          throw new Error('需确认原式的定义条件及代入后的导数值');
         }
-        output.formulas.push({ ...entry(`x₀ = ${exact(x0)} 时的 ${order} 阶导数`, value), approximate: approx(value) });
-        const tangent = exact(`(${slope})*(x-(${x0}))+(${y0})`);
+        output.formulas.push(entry(`x₀ = ${expressionText(x0)} 时的 ${order} 阶导数`, requested.value));
+        const tangent = math.simplify(`(${first.value})*(x-(${x0})) + (${original.value})`);
         output.formulas.push(entry('切线方程 y =', tangent));
         output.steps.push({ text: '先求导，再代入 x₀；切线使用一阶导数作为斜率。', tex: `y-f(x_0)=f'(x_0)(x-x_0)` });
-        output.plots.push({ label: '绘制切线', formula: graphFormula(tangent) });
+        output.plots.push({ label: '绘制切线', formula: expressionText(tangent) });
         if (hasParameters) output.notices.push('点值含参数，需同时满足原函数定义域和该点可导的条件。');
       } catch (error) {
-        output.notices.push(`未给出该点的导数与切线：${error.message}。导函数结果已保留。`);
+        output.partial = true;
+        output.notices.push(`未给出该点的导数与切线。原因是${error.message}。`);
+        if (pointDefined) output.steps.push({ text: '代入取值点，先检查原式有定义，再用极限判断可导性。',
+          tex: `x_0=${tex(x0)},\\quad f'(x_0)=\\lim_{h\\to0}\\frac{f(x_0+h)-f(x_0)}{h}`,
+          plain: `x₀ = ${expressionText(x0)}，f′(x₀) = lim[h→0] (f(x₀+h) − f(x₀))/h` });
       }
     }
     return output;
@@ -121,7 +159,7 @@ export function createCalculator(cas) {
     const output = { formulas: [], steps: [], notices: [], terms: [], plots: [] };
     let general;
     let sum;
-    let at;
+    let at, summand, fallbackSum = false;
     if (mode === 'arithmetic') {
       const a = expression(first); const d = expression(step);
       general = exact(`(${a})+(n-1)*(${d})`);
@@ -152,19 +190,25 @@ export function createCalculator(cas) {
     } else if (mode === 'general') {
       const normalized = normalizeFormula(term).replace(/^(?:a\(n\)|a_n)=/, '');
       const ast = parseExpression(normalized, ['n']);
-      const restrictions = [];
-      visit(ast, (node) => { if (node.op === '/' || node.op === '^' || ['ln', 'lg', 'log', 'sqrt', 'tan', 'asin', 'acos'].includes(node.call)) restrictions.push(node); });
-      for (let n = 1; n <= total; n++) {
-        const at = (node) => cas(toCAS(node)).sub('n', String(n));
-        for (const node of restrictions) {
-          if ((node.op === '/' && at(node.right).eq(0)) || (node.op === '^' && at(node.left).eq(0) && Number(at(node.right).evaluate().text()) <= 0)) throw new Error(`第 ${n} 项在原通项中未定义，请检查分母或幂。`);
-          const evaluated = at(node).text();
-          if (/\b(?:NaN|Infinity|undefined|i)\b|∞/.test(evaluated)) throw new Error(`第 ${n} 项没有定义为实数。`);
-        }
+      const restrictions = domainConditions(math, [ast]);
+      for (let n = 1; restrictions.length && n <= total; n++) {
+        const defined = testConditions(math, restrictions, { n: String(n) });
+        if (defined === false) throw new Error(`第 ${n} 项在原通项中未定义为实数。`);
+        if (defined === undefined) fallbackSum = true;
+      }
+      if (restrictions.length) {
+        const conditions = describeConditions(math, restrictions);
+        output.steps.push({ text: '对每一项保留原通项的定义条件。', plain: conditions.map(rule => rule.plain).join('，') });
       }
       general = toCAS(ast);
-      const summand = cas(general).sub('n', 'k').text();
-      sum = cas.sum(cas(summand), cas('k'), cas('1'), cas('n')).text();
+      const rename = variable => toCAS(ast, { variable: name => name === 'n' ? variable : name });
+      summand = rename('k');
+      const sumFormula = `sum(${summand},k,1,n)`;
+      try {
+        const closed = cas.sum(cas(summand), cas('k'), cas('1'), cas('n')).text();
+        sum = hasDecimal(closed) ? sumFormula : closed;
+      } catch { sum = sumFormula; }
+      at = n => testConditions(math, restrictions, { n: String(n) }) === true ? math.at(ast, { n: String(n) }) : rename(String(n));
       output.steps.push({ text: '将通项中的下标换成 k，再从第 1 项累加到第 n 项。', tex: `S_n=\\sum_{k=1}^{n}\\left(${tex(summand)}\\right)` });
       if (/\bsum\(/.test(sum)) {
         visit(ast, (node) => {
@@ -179,28 +223,80 @@ export function createCalculator(cas) {
           output.steps.push({ text: '通项是一次式乘等比项，应用错位相减的加权等比求和公式。', tex: '\\sum_{k=1}^{n} kq^k=\\frac{q[1-(n+1)q^n+nq^{n+1}]}{(1-q)^2},\\quad q\\ne1' });
         });
       }
-      if (/\bsum\(/.test(sum)) output.notices.push('此通项暂未化出闭式 Sₙ；仍会计算指定 N 的精确前 N 项和。');
+      if (/\bsum\(/.test(sum)) output.notices.push('此通项暂未化出闭式 Sₙ。');
     } else throw new Error('请选择一种数列模式。');
 
     if (general) output.formulas.push(entry('通项 aₙ =', general));
     if (sum) output.formulas.push(entry('前 n 项和 Sₙ =', sum));
     at ??= (n) => cas(general).sub('n', String(n)).text();
     const nth = at(total);
-    let finiteSum = sum && !/\bsum\(/.test(sum) ? cas(sum).sub('n', String(total)).text() : undefined;
-    if (!finiteSum) {
-      if (total > 100) throw new Error('此通项暂未得到闭式。直接精确累加最多 100 项，请减少 N 后重试。');
+    let finiteSum = !fallbackSum && sum && !/\bsum\(/.test(sum) ? math.substitute(sum, 'n', String(total)) : undefined;
+    if (!finiteSum && !fallbackSum && total <= 100) {
       finiteSum = '0';
       for (let n = 1; n <= total; n++) finiteSum = exact(`(${finiteSum})+(${at(n)})`);
     }
     for (const value of [nth, finiteSum]) {
-      if (/\b(?:NaN|Infinity|undefined|i)\b|∞/.test(value)) throw new Error('指定项或求和区间内存在未定义的实数项，请检查通项和 N。');
+      if (value !== undefined && nonReal.test(value)) throw new Error('指定项或求和区间内存在未定义的实数项，请检查通项和 N。');
     }
-    output.formulas.push({ ...entry(`第 ${total} 项`, nth), approximate: approx(nth) });
-    output.formulas.push({ ...entry(`前 ${total} 项和`, finiteSum), approximate: approx(finiteSum) });
-    for (let n = 1; n <= Math.min(total, 12); n++) output.terms.push({ n, value: at(n), tex: tex(at(n)) });
+    output.formulas.push(entry(`第 ${total} 项`, nth));
+    if (finiteSum) output.formulas.push(entry(`前 ${total} 项和`, finiteSum));
+    else {
+      output.partial = true;
+      output.formulas.push({ label: `前 ${total} 项和的代入式`, expression: `sum(${summand},k,1,${total})`,
+        tex: `\\sum_{k=1}^{${total}}\\left(${tex(summand)}\\right)` });
+      output.notices.push(fallbackSum ? '先逐项核对原通项的定义条件，再按代入式求和。' : '按代入式将各项相加。');
+    }
+    for (let n = 1; n <= Math.min(total, 12); n++) {
+      const value = at(n);
+      output.terms.push({ n, value, tex: tex(value) });
+    }
     output.notices.push(`n 从 1 开始，N = ${total}。预览显示前 ${Math.min(total, 12)} 项；分式、根式等保留精确形式。`);
     return output;
   }
 
-  return { derivative, sequence };
+  function lesson({ formula, derivative, point, step }) {
+    const source = sourceValues(math, parseExpression(normalizeFormula(formula).replace(/^(?:y|[a-z]\(x\))=/, '')));
+    const a = sourceValues(math, parseExpression(point, [])).at('0');
+    if (a.defined !== true) return { locationDefined: false };
+    const x = a.value;
+    const original = source.at(x);
+    const result = { locationDefined: true, a: expressionText(x), pointDefined: original.defined, sides: [] };
+    if (original.defined !== true) return result;
+    const y = original.value;
+    result.y = expressionText(y);
+    function secant(h) {
+      const next = source.at(math.simplify(`(${x})+(${h})`));
+      if (next.defined !== true) return { defined: next.defined };
+      const difference = math.simplify(math.subtract(next.value, y));
+      const slope = math.simplify(`(${difference})/(${h})`);
+      return { defined: !nonReal.test(slope), difference, slope };
+    }
+    if (source.atBoundary(x)) result.boundary = true;
+    else {
+      const tangent = derivativeValue(math, derivative, x);
+      result.tangentDefined = tangent.defined;
+      if (tangent.defined) {
+        result.slope = expressionText(tangent.value);
+        result.slopeSign = math.sign(tangent.value);
+        result.tangent = lineEquation(math, x, y, tangent.value);
+      }
+    }
+    const h = math.at(parseExpression(step, []), {});
+    const current = secant(h);
+    result.secantDefined = current.defined;
+    if (current.defined) {
+      result.deltaY = expressionText(current.difference);
+      result.secantSlope = expressionText(current.slope);
+      result.secant = lineEquation(math, x, y, current.slope);
+    }
+    result.sides = lessonDivisors.map(denominator => {
+      return [-1, 1].map(direction => {
+        const side = secant(`${direction}/${denominator}`);
+        return side.defined ? expressionText(side.slope) : side.defined === false ? '未定义' : undefined;
+      });
+    });
+    return result;
+  }
+
+  return { derivative, sequence, lesson };
 }

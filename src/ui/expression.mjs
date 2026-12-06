@@ -142,7 +142,7 @@ function emit(node) {
   return node.variable ?? node.number ?? node.constant;
 }
 
-export function compileFormula(text) {
+export function parseCurveFormula(text) {
   if (text.length > 350) throw new Error('公式过长，请分成多条曲线输入。');
   const normalized = normalizeFormula(text);
   if (!normalized) throw new Error('请输入公式。');
@@ -152,7 +152,7 @@ export function compileFormula(text) {
   const functionName = /^[a-z][a-z\d]*\(x\)$/.test(parts[0]);
   if (parts.length === 1 || (parts[0] === 'y' && !usesY(right)) || functionName) {
     if (usesY(right)) throw new Error('请写成 y=f(x)，或输入含 x、y 的二次方程。');
-    return { kind: 'function', polynomial: Number.isFinite(degree(right)), expression: emit(right) };
+    return { kind: 'function', right, degree: degree(right) };
   }
   const left = parse(parts[0]);
   if (variableDenominator(left) || variableDenominator(right)) {
@@ -160,5 +160,14 @@ export function compileFormula(text) {
   }
   const maxDegree = Math.max(degree(left), degree(right));
   if (!maxDegree || maxDegree > 2) throw new Error('公式已读取，但当前仅支持 y=f(x) 或含 x、y 的二次方程；这条隐式方程超出了当前绘图范围。');
-  return { kind: 'equation', polynomial: true, expression: `${emit(left)}=${emit(right)}` };
+  return { kind: 'equation', left, right, degree: maxDegree };
+}
+
+export function compileFormula(text) {
+  const formula = parseCurveFormula(text);
+  const { kind, left, right } = formula;
+  return {
+    kind, polynomial: Number.isFinite(formula.degree),
+    expression: left ? `${emit(left)}=${emit(right)}` : emit(right),
+  };
 }
