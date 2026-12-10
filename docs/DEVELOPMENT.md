@@ -16,6 +16,7 @@ npm start
 npm run test:app
 npm run test:edit
 npm run test:python
+npm run test:construction
 npm run test:settings
 npm run test:polish
 npm run test:tray
@@ -24,9 +25,11 @@ npm run test:floating
 
 `scripts/lib/smoke.cjs` 集中提供集成测试的等待、日志、离线窗口配置和应用入口加载。各测试保留自己的场景和断言；动画检查在测试窗口中关闭后台节流，避免窗口被编辑器或 CI 桌面遮挡时误报超时。
 
+冷启动较慢的机器可用 `MATHPAD_TEST_TIMEOUT_MS` 延长离线、曲线编辑、Python、画点连线及设置检查的整套时限。
+
 `test:portable` 的全新运行副本位于忽略目录 `out/portable-test-*/`，成功后会在确认应用退出和目录边界后删除；失败时保留副本供排查。
 
-`test:app` 阻断 HTTP / HTTPS，验证本地绘图、交点、圆锥曲线、数列、导数、排版以及手写不可用时的键盘回退。设置 `MATHPAD_TEST_MISSING_GEOGEBRA=1` 可额外验证缺失本地绘图脚本的提示和重试。`MATHPAD_TEST_APP_ROOT` 可指向实际运行版的 `runtime/resources/app.asar`，检查打包后的应用。
+`test:app` 阻断 HTTP / HTTPS，验证本地绘图、曲线分析、数列和导数。设置 `MATHPAD_TEST_MISSING_GEOGEBRA=1` 可验证缺失本地绘图脚本的提示与重试。`test:construction` 覆盖画板离线输入、MathML 坐标、特性表单和拖动控制点。`MATHPAD_TEST_APP_ROOT` 可指向 `runtime/resources/app.asar`，检查打包后的应用。
 
 `test:settings` 在隔离配置中测试旧偏好迁移、实时更新、保存失败回退、重启恢复和默认设置。原生焦点场景在交互桌面运行。
 
