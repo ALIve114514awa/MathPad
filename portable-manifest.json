@@ -325,8 +325,8 @@
     },
     {
       "path": "runtime/resources/app.asar",
-      "size": 53304121,
-      "sha256": "1a02f5441ef7728fbb0020e7a478ac8c4dd0c5d0c957b2ee0a30c505374fb203"
+      "size": 53463356,
+      "sha256": "aea7dcc26b007474706f88c7003c8cad49440e013180c4367a6ee81bd2f9d88f"
     },
     {
       "path": "runtime/resources/licenses/Commander-LICENSE.txt",
@@ -416,17 +416,17 @@
     {
       "path": "runtime/engine-2.deflate",
       "size": 48398556,
-      "sha256": "b925c2d49593d5f8176c0da929b0a1fbbe8ff49c95d7ee9d6d68edd84928df06"
+      "sha256": "b36a385f439d10172c7d4fe5a0ff4d9fefbba23052a6226cd668f16c2441e46c"
     },
     {
       "path": "runtime/engine.json",
       "size": 170,
-      "sha256": "be4f394a25d009e42bc7e36f4c73d8f6d9e6f029093d497f489d18432c7d4d66"
+      "sha256": "78b85fb558627eacbc4c32059e8f32caec9c622d15714504ef4889e525acdd86"
     },
     {
       "path": "MathPad.exe",
       "size": 24576,
-      "sha256": "5c6dc29c50ab4543049a92fe12099883e4e2c6b43b6c67d355ad664c72b42648"
+      "sha256": "792e4b4fec61ab0b20223f527bcdd34fa154a136119de55129fe3f97e191c98a"
     }
   ]
 }
