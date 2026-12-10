@@ -1,5 +1,7 @@
 import { parseExpression, normalizeFormula } from './expression.mjs';
 
+export const lessonDivisors = [2, 10, 100, 1000];
+
 function fraction(node) {
   if (node.number && Number.isInteger(Number(node.number))) return [Number(node.number), 1];
   if (node.child) {
@@ -56,6 +58,10 @@ function boundary(node, x) {
     (node.child && boundary(node.child, x)) || (node.op && (boundary(node.left, x) || boundary(node.right, x))));
 }
 
+export function evaluateConstant(expression) {
+  return evaluate(parseExpression(expression, []), 0);
+}
+
 export function createDerivativeModel(formula, derivative) {
   const normalized = normalizeFormula(formula).replace(/^(?:y|[a-z]\(x\))=/, '');
   const source = parseExpression(normalized);
@@ -76,15 +82,15 @@ export function createDerivativeModel(formula, derivative) {
       if (!pointValid) notice = 'a 不在原函数的实数定义域内，此处不显示取点和切线。';
       else if (atBoundary) notice = '此点在绝对值或符号函数分界处，请比较左右差商并按定义判断；不自动给出该点切线。';
       else if (!tangentValid) notice = '此处没有有限的一阶导数，不能显示有限斜率的切线。';
-      else if (rawSlope > 1e-10) notice = '瞬时变化率为正：切线向右上方倾斜。';
-      else if (rawSlope < -1e-10) notice = '瞬时变化率为负：切线向右下方倾斜。';
+      else if (rawSlope > 0) notice = '瞬时变化率为正，切线向右上方倾斜。';
+      else if (rawSlope < 0) notice = '瞬时变化率为负，切线向右下方倾斜。';
       else notice = '切线水平，但导数为零不一定是极值点。';
       if (pointValid && !Number.isFinite(secant)) notice += ' a+h 不在定义域内，请调整 h 或趋近方向。';
       return {
         a, h, y, nextY, deltaY: nextY - y, secant,
         slope: tangentValid ? rawSlope : NaN, pointValid, tangentValid,
         secantValid: Number.isFinite(secant), notice,
-        sides: [0.5, 0.1, 0.01, 0.001].map((step) => ({ step, left: quotient(a, -step), right: quotient(a, step) })),
+        sides: lessonDivisors.map(divisor => ({ step: 1 / divisor, left: quotient(a, -1 / divisor), right: quotient(a, 1 / divisor) })),
       };
     },
   };
