@@ -2,6 +2,7 @@ const { appendFileSync } = require('node:fs');
 const path = require('node:path');
 
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+const integrationTimeout = fallback => Math.max(fallback, Number(process.env.MATHPAD_TEST_TIMEOUT_MS) || 0);
 
 async function until(check, message, timeout = 15000) {
   const end = Date.now() + timeout;
@@ -39,4 +40,16 @@ function loadApp() {
   require(path.join(root, 'src', 'main.cjs'));
 }
 
-module.exports = { pause, until, createLogger, prepareOfflineWindow, clickFloatingBall, loadApp };
+async function waitForAnalysis(win) {
+  await until(() => win.webContents.executeJavaScript("document.querySelector('#results').ariaBusy === 'false'"),
+    'Textbook analysis did not finish');
+}
+
+async function analysisText(win, selector = '#results > li') {
+  await waitForAnalysis(win);
+  return win.webContents.executeJavaScript(`Array.from(document.querySelectorAll(${JSON.stringify(selector)}), row =>
+    [row.querySelector('strong').textContent, row.dataset.status, row.querySelector('p')?.textContent,
+      ...Array.from(row.querySelectorAll('[data-expression]'), value => value.dataset.expression)].join(' ')).join('\\n')`);
+}
+
+module.exports = { pause, until, createLogger, prepareOfflineWindow, clickFloatingBall, loadApp, waitForAnalysis, analysisText, integrationTimeout };

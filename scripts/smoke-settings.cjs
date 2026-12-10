@@ -4,7 +4,7 @@ const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { pause, until, createLogger, prepareOfflineWindow, loadApp } = require('./lib/smoke.cjs');
+const { pause, until, createLogger, prepareOfflineWindow, loadApp, waitForAnalysis, analysisText, integrationTimeout } = require('./lib/smoke.cjs');
 
 const phase = process.env.MATHPAD_SETTINGS_PHASE;
 const report = path.join(os.tmpdir(), 'MathPad-settings-smoke.log');
@@ -21,7 +21,7 @@ if (!phase) {
   for (const stage of ['initial', 'restart', 'corrupt']) {
     if (stage === 'corrupt') fs.writeFileSync(path.join(profile, 'settings.json'), '{invalid');
     const child = spawnSync(process.execPath, [__filename], {
-      windowsHide: true, timeout: 155000, stdio: 'ignore',
+      windowsHide: true, timeout: integrationTimeout(150000) + 5000, stdio: 'ignore',
       env: { ...process.env, MATHPAD_SETTINGS_PHASE: stage, MATHPAD_SETTINGS_PROFILE: profile },
     });
     if (child.status !== 0) {
@@ -44,7 +44,7 @@ if (!phase) {
     trayMenu = menu;
     return setContextMenu.call(this, menu);
   };
-  const guard = setTimeout(() => { log('FAIL timeout', phase); app.exit(1); }, 150000);
+  const guard = setTimeout(() => { log('FAIL timeout', phase); app.exit(1); }, integrationTimeout(150000));
   app.on('browser-window-created', (_, win) => {
     if (win.getTitle() !== 'Math Pad · 函数面板') return;
     prepareOfflineWindow(win);
@@ -108,7 +108,7 @@ if (!phase) {
       assert.equal(await value('inputMode'), 'hand');
       assert.equal(fs.readFileSync(filename, 'utf8'), '{invalid');
       await click('open-settings');
-      await change('inputMode', 'keyboard');
+      await change('inputMode', 'hand');
       log('CORRUPT SETTINGS RECOVER ON SAVE; PANEL OPENS WITHOUT TRAY OR VISIBLE BALL');
       clearTimeout(guard); app.quit();
       return;
@@ -121,10 +121,13 @@ if (!phase) {
       await click('open-settings');
       assert.equal(await value('inputMode'), 'python');
       assert.equal(await checked('showGrid'), false);
+      assert.equal(await checked('showAxisLabels'), false);
+      assert.equal(await js("document.querySelector('#axis-labels').hidden"), true);
       assert.equal(await js('window.ggbApplet.getGridVisible()'), false);
       assert.equal(await value('sidebarWidth'), '376');
       assert.equal(await value('lessonDuration'), '1750');
       assert.equal(await value('lessonFormulaPlacement'), 'list');
+      assert.equal(await value('analysisQuadratic'), 'square');
       await click('back-to-workspace');
       await click('open-formula');
       assert.equal(await mode(), 'mode-python');
@@ -152,6 +155,7 @@ if (!phase) {
     assert.equal(readSaved().sidebarWidth, 365);
     assert.equal(Object.hasOwn(readSaved(), 'openAtStartup'), false);
     assert.equal(await value('inputMode'), 'hand');
+    assert.equal(await checked('showAxisLabels'), true);
     trayMenu.getMenuItemById('show-panel').click();
     await until(() => win.isVisible(), 'Could not show panel');
     win.setContentSize(1000, 720);
@@ -174,13 +178,32 @@ if (!phase) {
     await add('x+2');
     await js("document.querySelectorAll('.curve-row input').forEach(input=>input.click())");
     await click('intersect');
-    const intersections = await js("document.querySelector('#results').textContent");
-    assert.match(intersections, /-1,\s*1/);
+    await waitForAnalysis(win);
+    let intersections = await js("document.querySelector('#results').textContent");
+    assert.match(await analysisText(win), /-1,\s*1/);
     const objects = await graphObjectNames();
+    await js(`(() => {
+      const api = window.ggbApplet;
+      const raw = api.getViewProperties(1);
+      const { width, height } = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      api.setCoordSystem(-width / 800, width / 800, -height / 800, height / 800);
+    })()`);
+    await awaitPage("Array.from(document.querySelectorAll('#axis-labels span'), label => label.textContent).includes('1/5')", 'Zoom did not show exact fractional ticks');
+    assert.equal(await js("Array.from(document.querySelectorAll('#axis-labels span'), label => label.textContent).some(label => label.includes('.'))"), false);
     const originalView = await js('window.ggbApplet.getViewProperties(1)');
     await click('open-settings');
-    await change('inputMode', 'keyboard');
+    assert.equal(await value('analysisQuadratic'), 'factor');
+    await change('analysisQuadratic', 'square');
+    await change('inputMode', 'hand');
     await change('showGrid', false);
+    await change('showAxisLabels', false);
+    await awaitPage("document.querySelector('#axis-labels').hidden", 'Turning off labels did not take effect');
+    assert.equal(await js("window.ggbApplet.getGraphicsOptions(1).axes.x.visible"), true);
+    await change('showAxes', false);
+    assert.equal(await js(`${field('showAxisLabels')}.disabled`), true);
+    await change('showAxes', true);
+    assert.equal(await js(`${field('showAxisLabels')}.disabled`), false);
+    assert.equal(await checked('showAxisLabels'), false);
     await change('showAxes', false);
     await change('lineWidth', 6);
     await click('back-to-workspace'); await painted();
@@ -193,6 +216,11 @@ if (!phase) {
     assert.deepEqual(await graphObjectNames(), objects);
     assert.equal(await js("document.querySelector('#results').textContent"), intersections);
     assert.equal(await js('window.ggbApplet.getViewProperties(1)'), originalView);
+    await click('intersect');
+    await waitForAnalysis(win);
+    intersections = await js("document.querySelector('#results').textContent");
+    assert.match(intersections, /配成完全平方/);
+    assert.match(await analysisText(win), /-1,\s*1/);
     await add('y=x-3');
     for (const name of await curveNames()) assert.equal(await js(`window.ggbApplet.getLineThickness(${JSON.stringify(name)})`), 6);
     await js("document.querySelector('.curve-row [data-edit]').click()");
@@ -228,7 +256,7 @@ if (!phase) {
     await click('lesson-play');
     await awaitPage("document.querySelector('#lesson-play').getAttribute('aria-pressed')==='false'", 'Fast derivative lesson did not finish', 3000);
     assert.ok(Date.now() - start < 3300, 'Fast playback used the standard duration');
-    assert.equal(await js("document.querySelector('#derivative-teaching').dataset.h"), '0.001');
+    assert.equal(await js("document.querySelector('#derivative-teaching').dataset.h"), '1/1000');
     win.setContentSize(1280, 720); await painted();
     const effective = Number(await js("document.querySelector('#sidebar-resizer').getAttribute('aria-valuenow')"));
     await js("document.querySelector('#sidebar-resizer').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight'}))");
@@ -312,6 +340,7 @@ if (!phase) {
     assert.match((await js("window.mathPadSettings.update({openAtStartup:true,showGrid:true})")).error, /设置值无效/);
     const beforeReset = await graphObjectNames();
     await reset();
+    assert.equal(await checked('showAxisLabels'), true);
     assert.deepEqual(await graphObjectNames(), beforeReset);
     assert.equal(await js('window.ggbApplet.getGridVisible()'), true);
     assert.equal(await value('sidebarWidth'), '300');
@@ -320,6 +349,7 @@ if (!phase) {
     assert.equal(await value('lessonDuration'), '3500');
     assert.equal(await value('lessonFormulaPlacement'), 'both');
     assert.equal(await checked('showBall'), true);
+    assert.equal(await value('analysisQuadratic'), 'factor');
     assert.equal(await js("document.querySelector('#sequence-form [name=count]').value"), '17');
     assert.equal(await js("document.querySelector('#results').textContent"), intersections);
     log('WRITE FAILURE ROLLS BACK; DEFAULTS RESET PREFERENCES AND PRESERVE WORKBENCH');
@@ -327,9 +357,11 @@ if (!phase) {
     await change('showBall', false);
     await change('inputMode', 'python');
     await change('showGrid', false);
+    await change('showAxisLabels', false);
     await change('sidebarWidth', 376);
     await change('lessonDuration', 1750);
     await change('lessonFormulaPlacement', 'list');
+    await change('analysisQuadratic', 'square');
     clearTimeout(guard); app.quit();
   }
 }

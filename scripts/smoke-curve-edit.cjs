@@ -1,4 +1,4 @@
-const { pause, createLogger, prepareOfflineWindow, clickFloatingBall, loadApp } = require('./lib/smoke.cjs');
+const { pause, until, createLogger, prepareOfflineWindow, clickFloatingBall, loadApp, analysisText, integrationTimeout } = require('./lib/smoke.cjs');
 const { app } = require('electron');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -9,7 +9,7 @@ fs.writeFileSync(report, 'Math Pad formula editing checks\n');
 const log = createLogger(report);
 app.setName('MathPad curve editing verification');
 app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'MathPad-edit-profile-')));
-const guard = setTimeout(() => { log('FAIL timeout'); app.exit(1); }, 120000);
+const guard = setTimeout(() => { log('FAIL timeout'); app.exit(1); }, integrationTimeout(120000));
 app.on('browser-window-created', (_, win) => {
   if (win.getTitle() === 'Math Pad · 悬浮球') return;
   prepareOfflineWindow(win);
@@ -33,25 +33,97 @@ async function verify(win) {
     await js(`(() => { const field=document.querySelector('#formula-text'); field.value=${JSON.stringify(formula)}; field.dispatchEvent(new Event('input')); })()`);
   }
   async function add(formula) {
-    await click('open-formula'); await click('mode-keyboard'); await fill(formula); await click('submit-formula');
+    await click('open-formula'); await fill(formula); await click('submit-formula');
     await wait("!document.querySelector('#formula-dialog').open", 'Could not add ' + formula);
   }
   const select = positions => js(`Array.from(document.querySelectorAll('.curve-row input')).forEach((input,index)=>{if(input.checked!==${JSON.stringify(positions)}.includes(index)) input.click();})`);
-  const results = () => js("document.querySelector('#results').textContent");
+  const results = () => analysisText(win);
   const rowName = index => js(`document.querySelectorAll('.curve-row')[${index}].dataset.name`);
+  const objectType = name => js(`window.ggbApplet.getObjectType(${JSON.stringify(name)})`);
+  const recognize = math => js(`import('/mathml.mjs').then(({readMathML})=>readMathML(${JSON.stringify(math)}))`);
+  async function redCrossingsAt(ordinate) {
+    const { view, rect } = await js(`(() => {
+      const bounds = document.querySelector('#graph').getBoundingClientRect();
+      const raw = window.ggbApplet.getViewProperties(1);
+      return {
+        view: typeof raw === 'string' ? JSON.parse(raw) : raw,
+        rect: { x: Math.round(bounds.x), y: Math.round(bounds.y), width: Math.round(bounds.width), height: Math.round(bounds.height) }
+      };
+    })()`);
+    const image = await win.webContents.capturePage(rect);
+    const { width, height } = image.getSize();
+    const pixels = image.toBitmap();
+    const row = Math.round((view.height - (ordinate - view.yMin) / view.invYscale) * height / view.height);
+    if (!width || row < 0 || row >= height) throw new Error('Could not sample the graph at the requested ordinate');
+    const crossings = [];
+    let start = -1;
+    for (let i = 0; i <= width; i++) {
+      const offset = 4 * (row * width + i);
+      const a = pixels[offset], b = pixels[offset + 2];
+      const red = i < width && Math.max(a, b) > 180 && Math.min(a, b) < 110 && pixels[offset + 1] < 120;
+      if (red && start < 0) start = i;
+      if (!red && start >= 0) {
+        crossings.push(view.xMin + (i + start - 1) / 2 * view.width * view.invXscale / width);
+        start = -1;
+      }
+    }
+    return crossings;
+  }
   async function edit(index, formula) {
     await js(`document.querySelectorAll('.curve-row')[${index}].querySelector('[data-edit]').click()`);
     await fill(formula); await click('submit-formula');
     await wait("!document.querySelector('#formula-dialog').open", 'Could not save edit ' + formula);
   }
   await wait("document.querySelector('#graph-state').dataset.state==='ready'", 'Graph did not start', 60000);
-  const recognized = await js("import('/mathml.mjs').then(({readMathML})=>readMathML('<math><mfrac><mn>2</mn><msup><mi>x</mi><mn>2</mn></msup></mfrac><mo>+</mo><mfrac><mn>4</mn><msup><mi>y</mi><mn>2</mn></msup></mfrac><mo>=</mo><mn>3</mn></math>'))");
+  const recognized = await recognize('<math><mfrac><mn>2</mn><msup><mi>x</mi><mn>2</mn></msup></mfrac><mo>+</mo><mfrac><mn>4</mn><msup><mi>y</mi><mn>2</mn></msup></mfrac><mo>=</mo><mn>3</mn></math>');
   assert.equal(recognized, '((2)/((x)^(2)))+((4)/((y)^(2)))=3');
-  await click('open-formula'); await click('mode-keyboard'); await fill(recognized); await click('submit-formula');
-  assert.match(await js("document.querySelector('#formula-error').textContent"), /含变量分母的隐式方程/);
-  assert.equal(await js("document.querySelector('#formula-text').value"), recognized);
+  for (const [index, formula] of [recognized, 'x^4+y^4=1', 'sqrt(x+y)=x-y', 'ln(x-y)=0'].entries()) {
+    await add(formula);
+    assert.equal(await objectType(await rowName(index)), 'implicitpoly', formula);
+  }
+  await select([0, 1]);
+  assert.equal(await js("document.querySelector('#intersect').disabled"), true);
+  const quartic = await rowName(1);
+  await js("document.querySelectorAll('.curve-row')[1].querySelector('[data-visibility]').click()");
+  await edit(1, 'x^4+y^4=2');
+  const editedQuartic = await rowName(1);
+  assert.equal(await objectType(editedQuartic), 'implicitpoly');
+  assert.equal(await js(`window.ggbApplet.exists(${JSON.stringify(quartic)})`), false);
+  assert.equal(await js(`window.ggbApplet.getVisible(${JSON.stringify(editedQuartic)})`), false);
+  await click('clear-all');
+  log('GENERAL IMPLICIT EQUATIONS PLOT ONCE AND RETAIN EDITING, VISIBILITY AND ANALYSIS AVAILABILITY');
+
+  const handwrittenTangent = await recognize('<math><mi>tan</mi><mo>(</mo><msup><mi>x</mi><mn>2</mn></msup><mo>+</mo><msup><mi>y</mi><mn>2</mn></msup><mo>)</mo><mo>=</mo><mn>1</mn></math>');
+  assert.equal(handwrittenTangent, 'tan((x)^(2)+(y)^(2))=1');
+  await add(handwrittenTangent);
+  const tangent = await rowName(0);
+  assert.equal(await objectType(tangent), 'implicitpoly');
+  await js(`window.ggbApplet.setColor(${JSON.stringify(tangent)}, 255, 0, 0)`);
+  for (const [radius, count] of [[3, 3], [4, 5]]) {
+    await js(`window.ggbApplet.setCoordSystem(-${radius}, ${radius}, -${radius}, ${radius})`);
+    const positive = Array.from({ length: count }, (_, k) => Math.sqrt(Math.PI / 4 + k * Math.PI - 1 / 4));
+    const expected = [...positive.map(x => -x).reverse(), ...positive];
+    await until(async () => {
+      const actual = await redCrossingsAt(0.5);
+      return actual.length === expected.length && actual.every((x, i) => Math.abs(x - expected[i]) < 0.12);
+    }, 'The same implicit tangent plot should show the visible rings without pole curves');
+    assert.equal(await js("document.querySelectorAll('.curve-row').length"), 1);
+    assert.equal(await rowName(0), tangent);
+  }
+  await click('clear-all');
+  await add('1/(x-y)=0');
+  const poleOnly = await rowName(0);
+  await js(`window.ggbApplet.setColor(${JSON.stringify(poleOnly)}, 255, 0, 0)`);
+  await js("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
+  assert.deepEqual(await redCrossingsAt(0.5), []);
+  await add('x^2+y^2=0');
+  assert.equal(await objectType(await rowName(1)), 'point');
+  await click('open-formula'); await fill('sgn(x-y)=1/2'); await click('submit-formula');
+  assert.match(await js("document.querySelector('#formula-error').textContent"), /符号函数的跳变/);
+  assert.equal(await js("document.querySelectorAll('.curve-row').length"), 2);
   await click('cancel-formula');
-  log('SCREENSHOT FORMULA: MATHML RECOGNIZED, PRECISE UNSUPPORTED-IMPLICIT MESSAGE');
+  await click('clear-all');
+  log('HANDWRITTEN TANGENT PLOTS MULTIPLE RINGS AND REFRESHES ON ZOOM; POLES AND SIGN JUMPS DO NOT CREATE FALSE CURVES');
 
   await add('y=x^2'); await add('y=x+2');
   await select([0, 1]); await click('intersect');
@@ -61,7 +133,7 @@ async function verify(win) {
   const oldResult = await results();
   await js("document.querySelector('.curve-row [data-visibility]').click(); document.querySelector('.curve-row [data-edit]').click()");
   assert.equal(await js("document.querySelector('#formula-text').value"), 'y=x^2');
-  assert.equal(await js("document.querySelector('#mode-keyboard').getAttribute('aria-pressed')"), 'true');
+  assert.equal(await js("document.querySelector('#mode-hand').getAttribute('aria-pressed')"), 'true');
   await fill('y=x^'); await click('submit-formula');
   assert.equal(await js("document.querySelector('#formula-dialog').open"), true);
   assert.equal(await rowName(0), original);
@@ -83,7 +155,7 @@ async function verify(win) {
   assert.equal(await js(`window.ggbApplet.getVisible(${JSON.stringify(replacement)})`), false);
   assert.equal(await js("document.querySelector('.curve-row input').checked"), true);
   const updated = await results();
-  assert.match(updated, /y=x\^2\+1/); assert.match(updated, /-0\.618034/); assert.match(updated, /1\.618034/);
+  assert.match(updated, /y=x\^2\+1/); assert.match(updated, /5\^\(1\/2\)/);
   assert.doesNotMatch(updated, /\(-1, 1\)/);
   assert.equal(await js("window.ggbApplet.getAllObjectNames('point').every(name=>!window.ggbApplet.getVisible(name))"), true);
   log('SUCCESSFUL EDIT PRESERVES ROW, COLOR, VISIBILITY AND SELECTION; INTERSECTIONS RECALCULATED');
@@ -91,7 +163,7 @@ async function verify(win) {
   await js("document.querySelector('#property').value='Focus'; document.querySelector('#property').dispatchEvent(new Event('change'))");
   await click('analyze'); assert.match(await results(), /-4,\s*0/);
   await edit(0, 'x^2/9+y^2/4=1');
-  assert.match(await results(), /-2\.236068,\s*0/);
+  assert.match(await results(), /\(-5\^\(1\/2\),\s*0\)/);
   assert.equal(await js("document.querySelector('#differentiate-selected').disabled"), true);
   log('CURVE TYPE AND FOCUS RESULTS UPDATE AFTER EDIT');
 

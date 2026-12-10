@@ -1,4 +1,4 @@
-const { pause, until, createLogger, prepareOfflineWindow, clickFloatingBall, loadApp } = require('./lib/smoke.cjs');
+const { pause, until, createLogger, prepareOfflineWindow, clickFloatingBall, loadApp, analysisText, integrationTimeout } = require('./lib/smoke.cjs');
 const { app } = require('electron');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -9,11 +9,11 @@ fs.writeFileSync(report, 'Math Pad Python mathematical input checks\n');
 const log = createLogger(report);
 app.setName('MathPad Python verification');
 app.setPath('userData',fs.mkdtempSync(path.join(os.tmpdir(),'MathPad-python-profile-')));
-const guard = setTimeout(()=>{log('FAIL overall timeout');app.exit(1);},120000);
+const guard = setTimeout(()=>{log('FAIL overall timeout');app.exit(1);},integrationTimeout(120000));
 app.on('browser-window-created',(_,win)=>{
   if(win.getTitle()!=='Math Pad · 函数面板')return;
   prepareOfflineWindow(win);
-  win.webContents.once('did-finish-load',()=>verify(win).then(()=>{clearTimeout(guard);log('ALL CHECKS PASSED');app.quit();}).catch(async error=>{
+  win.webContents.once('did-finish-load',()=>verify(win).then(()=>{clearTimeout(guard);log('ALL CHECKS PASSED');app.exit(0);}).catch(async error=>{
     clearTimeout(guard);log('FAIL',error.stack);
     try{fs.writeFileSync(path.join(os.tmpdir(),'MathPad-python-failure.png'),(await win.webContents.capturePage()).toPNG());}catch{}
     app.exit(1);
@@ -30,9 +30,10 @@ async function verify(win){
   async function edit(text){await js("document.querySelector('.curve-row [data-edit]').click()");assert.equal(await js("document.querySelector('#mode-python').getAttribute('aria-pressed')"),'true');await fill(text);await click('submit-formula');await wait("!document.querySelector('#formula-dialog').open",'Could not save '+text);}
   const value=async(name,x)=>js(`(()=>{const api=window.ggbApplet;api.evalCommand('PythonCheck=('+${JSON.stringify(x)}+','+${JSON.stringify(name)}+'('+${JSON.stringify(x)}+'))');const value=api.getYcoord('PythonCheck');api.deleteObject('PythonCheck');return value;})()`);
   await wait("document.querySelector('#graph-state').dataset.state==='ready'",'Offline graph did not load',60000);
-  await add('x**2');await add('y=x+2','keyboard');
+  await add('x**2');await add('y=x+2','hand');
   await js("document.querySelectorAll('.curve-row input').forEach(input=>input.click())");await click('intersect');
-  assert.match(await js("document.querySelector('#results').innerText"),/-1,\s*1/);assert.match(await js("document.querySelector('#results').innerText"),/2,\s*4/);
+  const intersections = await analysisText(win);
+  assert.match(intersections,/-1,\s*1/);assert.match(intersections,/2,\s*4/);
   const original=await row(0);await js("document.querySelector('.curve-row [data-edit]').click()");
   assert.equal(await js("document.querySelector('#formula-text').value"),'x**2');
   assert.equal(await js("document.querySelector('#mode-python').getAttribute('aria-pressed')"),'true');
@@ -42,7 +43,7 @@ async function verify(win){
   await fill('__import__("os")');await click('submit-formula');assert.equal(await row(0),original);await click('cancel-formula');
   await edit('x**2+1');assert.notEqual(await row(0),original);
   assert.equal(await js("document.querySelector('.curve-row').dataset.syntax"),'python');
-  assert.match(await js("document.querySelector('#results').innerText"),/-0\.618034/);
+  assert.match(await analysisText(win),/sqrt\(5\)|5\^\(1\/2\)/);
   log('PYTHON AND KEYBOARD SHARE ONE GRAPH; INTERSECTIONS, RE-EDIT AND INVALID-INPUT PRESERVATION');
   await click('clear-all');await add('x**2');
   for(const [text,x,expected] of [
@@ -54,9 +55,10 @@ async function verify(win){
   log('ACTUAL GEOGEBRA VALUES MATCH PYTHON POWER PRECEDENCE, LOG BASES, FUNCTIONS AND CONSTANTS');
   await edit('log(x, 2)');await js("document.querySelector('.curve-row input').click()");await click('differentiate-selected');
   await wait("document.querySelector('#derivative-teaching').dataset.slope && !document.querySelector('#derivative-teaching').hidden",'Python curve did not enter derivative teaching');
-  assert.ok(Math.abs(Number(await js("document.querySelector('#derivative-teaching').dataset.slope"))-1/Math.log(2))<1e-6);
+  assert.match(await js("document.querySelector('#derivative-teaching').dataset.slope"), /ln\(2\)\^\(?-1\)?|1\/\(?ln\(2\)/);
   await click('clear-all');await add('x**2/25+y**2/9 == 1');await js("document.querySelector('.curve-row input').click();document.querySelector('#property').value='Focus';document.querySelector('#property').dispatchEvent(new Event('change'))");await click('analyze');
-  assert.match(await js("document.querySelector('#results').innerText"),/-4,\s*0/);assert.match(await js("document.querySelector('#results').innerText"),/\(4,\s*0/);
+  const foci = await analysisText(win);
+  assert.match(foci,/-4,\s*0/);assert.match(foci,/\(4,\s*0/);
   log('PYTHON CURVES SUPPORT DERIVATIVE TEACHING AND CONIC FOCI');
   await click('clear-all');await click('open-formula');await click('mode-python');
   await fill('x');await js("document.querySelector('#formula-text').setSelectionRange(1,1);document.querySelector('[data-symbol=\"^2\"]').click()");
@@ -66,7 +68,7 @@ async function verify(win){
     assert.equal(await js("document.querySelector('#formula-text').value"),expected);
   }
   assert.doesNotMatch(await js("document.querySelector('#formula-text').placeholder + document.querySelector('#python-reference').textContent"),/math\./);
-  await click('mode-keyboard');assert.equal(await js("document.querySelector('#python-reference').hidden"),true);await click('mode-python');
+  await click('mode-hand');assert.equal(await js("document.querySelector('#python-reference').hidden"),true);await click('mode-python');
   await js("document.querySelector('[data-python-example=\"log(x, 2)\"]').click()");assert.equal(await js("document.querySelector('#formula-text').value"),'log(x, 2)');
   win.setContentSize(700,720);await pause(200);
   await wait("(()=>{const input=document.querySelector('#formula-text').getBoundingClientRect(),help=document.querySelector('#python-reference').getBoundingClientRect(),dialog=document.querySelector('#formula-dialog');return help.top>=input.bottom && help.width>0 && dialog.scrollWidth<=dialog.clientWidth+1;})()",'Syntax details must sit below the input without horizontal overflow');

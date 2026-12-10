@@ -1,4 +1,4 @@
-const { pause, until, createLogger, clickFloatingBall, loadApp } = require('./lib/smoke.cjs');
+const { pause, until, createLogger, clickFloatingBall, loadApp, analysisText, integrationTimeout } = require('./lib/smoke.cjs');
 const { app } = require('electron');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
@@ -18,7 +18,7 @@ const externalRequests = [];
 const localResources = new Map();
 let missingLoader = process.env.MATHPAD_TEST_MISSING_GEOGEBRA === '1';
 const started = Date.now();
-const guard = !secondary && setTimeout(() => { log('FAIL overall timeout'); app.exit(1); }, 150000);
+const guard = !secondary && setTimeout(() => { log('FAIL overall timeout'); app.exit(1); }, integrationTimeout(150000));
 
 if (!secondary) app.on('browser-window-created', (_, win) => {
   if (win.getTitle() === 'Math Pad · 悬浮球') return;
@@ -62,14 +62,14 @@ async function verify(win) {
   const values = (kind) => js(`Array.from(document.querySelectorAll('#${kind}-output .formula-math[data-expression]'), item => item.dataset.expression)`);
   const count = () => js("document.querySelectorAll('.curve-row').length");
   const line = (kind, scope = '#curves') => `document.querySelector('${scope} [data-lesson-line=${kind}]')`;
-  const result = () => js("document.querySelector('#results').innerText");
+  const result = selector => analysisText(win, selector);
   const select = (positions) => js(`Array.from(document.querySelectorAll('.curve-row input')).forEach((input,index) => { if (input.checked !== ${JSON.stringify(positions)}.includes(index)) input.click(); })`);
   async function property(command) {
     await js(`(() => { const field = document.querySelector('#property'); field.value=${JSON.stringify(command)}; field.dispatchEvent(new Event('change')); })()`);
     await click('analyze');
   }
   async function add(formula, success = true) {
-    await click('open-formula'); await click('mode-keyboard');
+    await click('open-formula');
     await js(`(() => { const field=document.querySelector('#formula-text'); field.value=${JSON.stringify(formula)}; field.dispatchEvent(new Event('input')); })()`);
     await click('submit-formula');
     if (success) await wait("!document.querySelector('#formula-dialog').open", `Could not plot ${formula}`);
@@ -98,27 +98,32 @@ async function verify(win) {
   await add('y=x²'); await add('y=x+2');
   await select([0, 1]); await click('intersect');
   assert.match(await result(), /[−-]1,\s*1/); assert.match(await result(), /2,\s*4/);
+  assert.equal(await js("document.querySelector('#results details').open"), false);
+  await js("document.querySelector('#results summary').click()");
+  assert.match(await js("document.querySelector('#results details').innerText"), /因式分解.*零乘积/);
+  assert.equal(await js("Array.from(window.ggbApplet.getAllObjectNames('point')).filter(name => name.startsWith('Result')).length"), 2);
   log('OFFLINE INTERSECTIONS (-1,1) (2,4)');
   await add('x^2/25+y^2/9=1'); await select([2]); await property('Focus');
   assert.match(await result(), /[−-]4,\s*0/); assert.match(await result(), /\(4,\s*0/);
   log('OFFLINE ELLIPSE FOCI (-4,0) (4,0)');
   await add('x^2/4-y^2/9=1'); await select([3]); await property('Asymptote');
-  assert.match(await result(), /渐近线/); assert.match(await result(), /1\.5|3\s*\/\s*2|3\s*x/);
-  const asymptotes = await js("document.querySelector('#results').firstElementChild.innerText");
-  assert.match(asymptotes, /1\.5|3\s*\/\s*2|3\s*x/);
+  assert.match(await result(), /渐近线/); assert.match(await result(), /3\s*\/\s*2|3\s*x/);
+  const asymptotes = await result('#results > li:first-child');
+  assert.match(asymptotes, /3\s*\/\s*2|3\s*x/);
+  assert.equal(await js("Array.from(window.ggbApplet.getAllObjectNames('line')).filter(name => name.startsWith('Result')).length"), 2);
   log('OFFLINE HYPERBOLA ASYMPTOTES', asymptotes);
   await select([0]); await property('Root'); await property('Extremum');
   assert.match(await result(), /零点/); assert.match(await result(), /局部极值/);
-  assert.match(await js("document.querySelector('#results').firstElementChild.innerText"), /\(0,\s*0\)/);
+  assert.match(await result('#results > li:first-child'), /\(0,\s*0\)/);
   await add('y^2=4*x'); await select([4]); await property('Focus'); await property('Directrix');
   assert.match(await result(), /\(1,\s*0\)/); assert.match(await result(), /x\s*=\s*[−-]1/);
   log('OFFLINE FUNCTION EXTREMA AND PARABOLA FOCUS/DIRECTRIX');
   await add('y=sin(x)'); await add('y=0'); await select([5, 6]); await click('intersect');
-  assert.match(await result(), /数值近似/);
-  assert.match(await js("document.querySelector('#results').firstElementChild.innerText"), /\(0,\s*0\)/);
-  log('OFFLINE NUMERICAL INTERSECTION IN VISIBLE INTERVAL');
+  assert.match(await result('#results > li:first-child'), /infinite.*k·pi/);
+  assert.equal(await js("Array.from(window.ggbApplet.getAllObjectNames('point')).some(name => name.startsWith('Result') && window.ggbApplet.getXcoord(name) === 0 && window.ggbApplet.getYcoord(name) === 0)"), true);
+  log('OFFLINE EXACT TRIGONOMETRIC SOLUTION FAMILY');
   await add('y=-1'); await select([0, 7]); await click('intersect');
-  assert.match(await js("document.querySelector('#analysis-message').innerText"), /未找到离散交点/);
+  assert.match(await result('#results > li:first-child'), /none.*无实解/);
   await add('y=x^', false); assert.equal(await count(), 8);
   log('INVALID FORMULA PRESERVED AND NO INTERSECTION HANDLED');
 
@@ -156,6 +161,7 @@ async function verify(win) {
   assert.ok(await js("document.querySelector('#derivative-output .katex') !== null"));
   await fill('derivative', { formula: 'x/x', point: '0' }); await run('derivative');
   await wait("document.querySelector('#derivative-output').innerText.includes('未给出该点')", 'Original domain hole was lost');
+  await wait("document.querySelector('#derivative-teaching').dataset.slope === '未定义'", 'Lesson did not verify the original domain hole');
   assert.match(await js(`${line('tangent')}.textContent`), /此处切线未定义/);
   assert.match(await js(`${line('secant')}.textContent`), /当前割线未定义/);
   await fill('derivative', { formula: 'sin(x^2)', point: '1' }); await run('derivative'); await complete('derivative');
@@ -169,12 +175,14 @@ async function verify(win) {
   await js("document.querySelector('[data-lesson-example=quadratic]').click()");
   await wait("document.querySelector('#derivative-teaching').dataset.slope === '2'", 'Quadratic tangent slope should be 2');
   await js("document.querySelector('#lesson-h').value=-3; document.querySelector('#lesson-h').dispatchEvent(new Event('input'))");
-  assert.ok(Math.abs(Number(await js("document.querySelector('#derivative-teaching').dataset.secant")) - 2) < 0.002);
-  assert.match(await js(`${line('secant')}.textContent`), /2\.001.*数值近似/);
+  await wait("document.querySelector('#derivative-teaching').dataset.secant === '2001/1000'", 'Secant slope was not the exact fraction');
+  assert.match(await js(`${line('secant')}.textContent`), /2001\/1000/);
   await click('lesson-direction');
-  assert.ok(Number(await js("document.querySelector('#derivative-teaching').dataset.h")) < 0);
+  assert.equal(await js("document.querySelector('#derivative-teaching').dataset.h"), '-1/1000');
+  await js("document.querySelector('#lesson-a').value='1/3'; document.querySelector('#lesson-a').dispatchEvent(new Event('input'))");
+  await wait("document.querySelector('#derivative-teaching').dataset.slope === '2/3'", 'The lesson did not accept an exact fractional point');
   await js("document.querySelector('#lesson-a-slider').value=-1; document.querySelector('#lesson-a-slider').dispatchEvent(new Event('input'))");
-  assert.equal(await js("document.querySelector('#derivative-teaching').dataset.slope"), '-2');
+  await wait("document.querySelector('#derivative-teaching').dataset.slope === '-2'", 'The a-slider did not compute the exact slope');
   await click('lesson-play');
   await wait("document.querySelector('#lesson-play').getAttribute('aria-pressed') === 'false'", 'Convergence animation did not finish', 8000);
   assert.equal(await js(`${line('secant')}.textContent === ${line('secant', '#derivative-formulas')}.textContent`), true);
@@ -184,7 +192,7 @@ async function verify(win) {
   assert.match(await js("document.querySelector('#lesson-question').innerText"), /极值/);
   await js("document.querySelector('[data-lesson-example=corner]').click()");
   await wait("document.querySelector('#derivative-teaching').dataset.slope === '未定义'", 'Corner must not get a tangent');
-  assert.match(await js(`${line('tangent')}.textContent`), /此处切线未定义/);
+  assert.match(await js(`${line('tangent')}.textContent`), /切线待按定义判断/);
   assert.match(await js(`${line('secant')}.textContent`), /y = x/);
   assert.match(await js("document.querySelector('#lesson-table').textContent"), /-1/);
   assert.equal(await count(), 10, 'Repeated lessons should replace their curves');
@@ -197,8 +205,8 @@ async function verify(win) {
   const apiAvailable = await js("typeof window.ggbApplet?.getAllObjectNames === 'function'");
   assert.equal(apiAvailable, true);
   await js("(() => { const api=window.ggbApplet; const point=api.getAllObjectNames().find(name => /^Lesson[0-9]+p$/.test(name)); api.setCoords(point,-2,0); })()");
-  await wait("document.querySelector('#derivative-teaching').dataset.slope === '-4'", 'Moving the graph point did not update the lesson');
-  assert.match(await js(`${line('tangent')}.textContent`), /y − 4 = −4\(x \+ 2\)/);
+  await wait("document.querySelector('#derivative-teaching').dataset.a === 'a'", 'Moving the graph point did not restore a symbolic coordinate');
+  assert.match(await js(`${line('tangent')}.textContent`), /y − f\(a\) = f′\(a\)/);
   await js("document.querySelector('#lesson-a-slider').value=1; document.querySelector('#lesson-a-slider').dispatchEvent(new Event('input'))");
   await js("Array.from(document.querySelectorAll('.curve-row')).slice(0,8).forEach(row => row.querySelector('[data-visibility]').click())");
   await js("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
@@ -243,10 +251,9 @@ async function verify(win) {
   await js("document.querySelector('[data-workspace=graph-workspace]').click()");
   await click('open-formula');
   await wait("!document.querySelector('#retry-hand').hidden", 'Offline hand service failure was not reported');
-  await click('mode-keyboard');
   await js("(() => { const field=document.querySelector('#formula-text'); field.value='y=cos(x)'; field.dispatchEvent(new Event('input')); })()");
   assert.equal(await js("document.querySelector('#submit-formula').disabled"), false);
-  await click('submit-formula'); await wait("!document.querySelector('#formula-dialog').open", 'Keyboard fallback failed');
+  await click('submit-formula'); await wait("!document.querySelector('#formula-dialog').open", 'Typing in the offline board failed');
   assert.equal(await count(), 11);
   log('HAND SERVICE OFFLINE: KEYBOARD AND EXISTING GRAPH REMAIN AVAILABLE');
   assert.ok(externalRequests.every((url) => new URL(url).hostname.endsWith('.wiris.net')), JSON.stringify(externalRequests));

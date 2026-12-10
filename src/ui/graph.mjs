@@ -1,20 +1,14 @@
-const functions = [['Root', '零点'], ['Extremum', '局部极值']];
-const conics = [['Focus', '焦点'], ['Center', '中心'], ['Vertex', '顶点']];
-export const lessonLineColors = { tangent: [17, 124, 91], secant: [130, 64, 166] };
-const propertyTypes = {
-  function: functions,
-  circle: [['Center', '圆心']],
-  ellipse: conics,
-  hyperbola: [...conics, ['Asymptote', '渐近线']],
-  parabola: [['Focus', '焦点'], ['Vertex', '顶点'], ['Directrix', '准线']],
-  line: [],
-};
+import { plotTypes } from './analysis-options.mjs';
+import { createAxisLabels } from './axis-labels.mjs';
 
-export function availableProperties(type) {
-  return propertyTypes[type] ?? [];
+export const lessonLineColors = { tangent: [17, 124, 91], secant: [130, 64, 166] };
+
+function graphNumber(value) {
+  const [mantissa, exponent] = String(value).split('e');
+  return exponent === undefined ? mantissa : `((${mantissa})*10^(${exponent}))`;
 }
 
-export function createGraph(api, preferences) {
+export function createGraph(api, preferences, axisLayer) {
   let nextId = 1;
   let lineWidth = preferences?.lineWidth ?? 4;
 
@@ -32,13 +26,18 @@ export function createGraph(api, preferences) {
     return [xMin, xMax];
   }
 
-  function run(command, keep) {
+  const hideTooltip = name => api.evalCommand(`SetTooltipMode(${name},2)`);
+
+  function run(command, keep, allowUndefined = false) {
     const before = new Set(api.getAllObjectNames());
     try {
       api.evalCommandGetLabels(command);
       return api.getAllObjectNames().filter((name) => {
         if (before.has(name)) return false;
-        if (api.isDefined(name) && keep(name, api.getObjectType(name))) return true;
+        if ((allowUndefined || api.isDefined(name)) && keep(name, api.getObjectType(name))) {
+          hideTooltip(name);
+          return true;
+        }
         api.deleteObject(name);
         return false;
       });
@@ -50,36 +49,45 @@ export function createGraph(api, preferences) {
     }
   }
 
-  function collect(command, range) {
-    const points = [];
-    const names = run(command, (name, type) => {
-      if (type === 'line') return true;
-      if (type !== 'point') return false;
-      const x = api.getXcoord(name);
-      const y = api.getYcoord(name);
-      if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
-      if (points.some(([a, b]) => Math.abs(a - x) < 1e-9 && Math.abs(b - y) < 1e-9)) return false;
-      points.push([x, y]);
-      return true;
-    });
-    const items = names.map((name) => {
-      api.setColor(name, 80, 59, 147);
-      api.setLabelVisible(name, true);
-      if (api.getObjectType(name) === 'line') api.setLineStyle(name, 1);
-      const value = api.getObjectType(name) === 'point'
-        ? `(${[api.getXcoord(name), api.getYcoord(name)].map((coordinate) => Number(coordinate.toFixed(6))).join(', ')})`
-        : api.getValueString(name);
-      return { name, value: value.startsWith(`${name}:`) ? value.slice(name.length + 1).trimStart() : value };
-    });
-    return { items, range };
+  function createPoint(coords, label, rgb) {
+    const name = `Point${nextId++}`;
+    const definition = `${name}=(${coords.map(graphNumber).join(',')})`;
+    if (!run(definition, (object, type) => object === name && type === 'point').length) {
+      throw new Error('无法放置点，请检查坐标。');
+    }
+    api.setFixed(name, false, true);
+    api.setCaption(name, label);
+    api.setLabelStyle(name, 3);
+    api.setLabelVisible(name, true);
+    api.setPointSize(name, 5);
+    api.setColor(name, ...rgb);
+    api.setLayer(name, 5);
+    return name;
+  }
+
+  const readPoint = name => [api.getXcoord(name), api.getYcoord(name)];
+
+  function connectionShape(definition, rgb, allowUndefined = false) {
+    const name = `Shape${nextId++}`;
+    if (!run(`${name}=${definition}`, object => object === name, allowUndefined).length) throw new Error('无法绘制连线，请检查选中的点。');
+    api.setColor(name, ...rgb);
+    api.setLineThickness(name, lineWidth);
+    api.setLabelVisible(name, false);
+    return name;
+  }
+
+  function removeConnection({ shapes, control }) {
+    for (const name of Object.values(shapes)) if (api.exists(name)) api.deleteObject(name);
+    if (control && api.exists(control)) api.deleteObject(control);
   }
 
   api.setRounding('6');
   api.setErrorDialogsActive(false);
   api.setAxesVisible(preferences?.showAxes ?? true, preferences?.showAxes ?? true);
   api.setGridVisible(preferences?.showGrid ?? true);
+  const axisLabels = createAxisLabels(api, axisLayer, view, preferences);
   return {
-    setAxes(visible) { api.setAxesVisible(visible, visible); },
+    setAxes(visible, labels) { api.setAxesVisible(visible, visible); axisLabels.setVisible(visible, labels); },
     setGrid(visible) { api.setGridVisible(visible); },
     setLineWidth(width, names) {
       lineWidth = width;
@@ -91,8 +99,13 @@ export function createGraph(api, preferences) {
       const { width, height } = view();
       const scale = Math.max(14 / width, 10 / height);
       api.setCoordSystem(-scale * width / 2, scale * width / 2, -scale * height / 2, scale * height / 2);
+      axisLabels.refresh();
     },
-    resize(width, height) { api.setSize(Math.round(width), Math.round(height)); api.recalculateEnvironments(); },
+    resize(width, height) {
+      api.setSize(Math.round(width), Math.round(height));
+      api.recalculateEnvironments();
+      axisLabels.refresh();
+    },
     clear() {
       api.setRepaintingActive(false);
       try { for (const name of api.getAllObjectNames()) if (api.exists(name)) api.deleteObject(name); nextId = 1; }
@@ -101,31 +114,85 @@ export function createGraph(api, preferences) {
     },
     plot(formula, rgb) {
       const name = `mp${nextId++}`;
-      const command = formula.kind === 'function' ? `${name}(x)=${formula.expression}` : `${name}:${formula.expression}`;
-      const plotted = run(command, (object, type) => object === name && Object.hasOwn(propertyTypes, type));
+      const equation = formula.kind !== 'function';
+      const command = equation ? `${name}:${formula.expression}` : `${name}(x)=${formula.expression}`;
+      const plotted = run(command, (object, type) => {
+        if (object !== name) return false;
+        if (type === 'emptyset') throw new Error('这条等式没有可绘制的实点。');
+        return plotTypes.has(type) || (equation && (type === 'implicitpoly' || type === 'point'));
+      });
       if (plotted.length !== 1) throw new Error('未能绘图。请检查公式是否定义了一条有效曲线。');
+      const type = api.getObjectType(name);
       api.setColor(name, ...rgb);
-      api.setLineThickness(name, lineWidth);
+      if (type === 'point') api.setPointSize(name, 5);
+      else api.setLineThickness(name, lineWidth);
       api.setLabelVisible(name, false);
-      return { name, type: api.getObjectType(name), ...formula };
+      return { name, type, ...formula };
     },
-    intersect(a, b) {
-      const numerical = !a.polynomial || !b.polynomial;
-      if (numerical && (a.kind !== 'function' || b.kind !== 'function')) {
-        throw new Error('一般函数与圆锥曲线的组合暂不支持自动求交。');
-      }
-      const range = numerical ? visibleRange() : undefined;
-      if (a.kind === b.kind && a.expression === b.expression) return { items: [], range };
-      return collect(`Intersect(${[a.name, b.name, ...(range ?? [])].join(',')})`, range);
+    createPoint,
+    readPoint,
+    movePoint(name, coords) { api.setCoords(name, ...coords); },
+    watchPoint(name, onMove) {
+      api.registerObjectUpdateListener(name, () => onMove(readPoint(name)));
+      return () => api.unregisterObjectUpdateListener(name);
     },
-    analyze(curve, command) {
-      if (!availableProperties(curve.type).some(([name]) => command === name)) {
-        throw new Error('该曲线不支持此项计算。');
-      }
-      const interval = curve.kind === 'function' && !curve.polynomial;
-      const range = interval ? visibleRange() : undefined;
-      if (interval && command === 'Root') command = 'Roots';
-      return collect(`${command}(${[curve.name, ...(range ?? [])].join(',')})`, range);
+    pointAt(x, y) {
+      const { xMin, yMin, width, height, invXscale, invYscale } = view();
+      if (x < 0 || y < 0 || x > width || y > height) throw new Error('请在坐标系内单击。');
+      const coords = [xMin + x * invXscale, yMin + (height - y) * invYscale];
+      if (!coords.every(Number.isFinite)) throw new Error('无法换算当前坐标，请重置视图后再试。');
+      return coords;
+    },
+    createConnection(kind, names, rgb, controlLabel) {
+      const construction = { shapes: {} };
+      const [start, end] = [names[0], names.at(-1)];
+      const { shapes } = construction;
+      try {
+        if (kind === 'line') shapes.line = connectionShape(`Line(${start},${end})`, rgb);
+        if (kind === 'segment' || kind === 'adjustable') shapes.segment = connectionShape(`Segment(${start},${end})`, rgb);
+        if (kind === 'adjustable') {
+          const a = readPoint(start), b = readPoint(end);
+          const midpoint = [a[0] / 2 + b[0] / 2, a[1] / 2 + b[1] / 2];
+          construction.control = createPoint(midpoint, controlLabel, rgb);
+        }
+        if (kind === 'arc' || kind === 'adjustable') {
+          const middle = construction.control ?? names[1];
+          shapes.arc = connectionShape(`CircumcircularArc(${start},${middle},${end})`, rgb, kind === 'adjustable');
+        }
+        return construction;
+      } catch (error) { removeConnection(construction); throw error; }
+    },
+    showConnection({ shapes, control }, state, visible) {
+      const active = shapes[state];
+      const defined = active && api.isDefined(active);
+      for (const name of Object.values(shapes)) api.setVisible(name, Boolean(visible && defined && name === active));
+      if (control) api.setVisible(control, visible);
+      return !active || Boolean(defined);
+    },
+    removeConnection,
+    visibleRange,
+    markResults(markers) {
+      const names = [];
+      api.setRepaintingActive(false);
+      try {
+        for (const marker of markers) {
+          const name = `Result${nextId++}`;
+          const command = marker.type === 'point'
+            ? `${name}=(${graphNumber(marker.x)},${graphNumber(marker.y)})`
+            : `${name}:(${graphNumber(marker.a)})*x+(${graphNumber(marker.b)})*y=${graphNumber(-marker.c)}`;
+          if (!run(command, (object, type) => object === name && type === marker.type).length) continue;
+          names.push(name);
+          api.setColor(name, 80, 59, 147);
+          api.setFixed(name, true, false);
+          api.setLabelVisible(name, false);
+          if (marker.type === 'line') api.setLineStyle(name, 1);
+          else api.setPointSize(name, 5);
+        }
+      } catch (error) {
+        for (const name of names) api.deleteObject(name);
+        throw error;
+      } finally { api.setRepaintingActive(true); }
+      return names;
     },
     remove(name) { api.deleteObject(name); },
     show(name, visible) { api.setVisible(name, visible); },
@@ -142,6 +209,7 @@ export function createGraph(api, preferences) {
           throw new Error('无法建立导数演示，请重新计算后再试。');
         }
         names[key] = name;
+        hideTooltip(name);
         api.setFixed(name, true, false);
         api.setLabelVisible(name, false);
         return name;

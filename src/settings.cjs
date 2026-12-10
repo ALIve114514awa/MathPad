@@ -1,5 +1,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const { analysisMethods } = require('./ui/analysis-options.mjs');
+const methods = Object.fromEntries(Object.entries(analysisMethods).map(([key, [, choices]]) =>
+  [key, choices.map(([value]) => value)]));
 
 const defaults = Object.freeze({
   closeAction: 'tray',
@@ -12,21 +15,24 @@ const defaults = Object.freeze({
   sidebarWidth: 300,
   lessonWidth: 280,
   showAxes: true,
+  showAxisLabels: true,
   showGrid: true,
   lineWidth: 4,
   lessonDuration: 3500,
   lessonFormulaPlacement: 'both',
+  ...Object.fromEntries(Object.entries(methods).map(([key, choices]) => [key, choices[0]])),
 });
 
 const options = {
   closeAction: ['tray', 'quit'],
   panelTopmost: ['temporary', 'always', 'never'],
   retractDelay: [500, 800, 1500],
-  inputMode: ['hand', 'keyboard', 'python'],
+  inputMode: ['hand', 'python'],
   handHeight: ['standard', 'tall'],
   lineWidth: [2, 4, 6],
   lessonDuration: [7000, 3500, 1750],
   lessonFormulaPlacement: ['both', 'list'],
+  ...methods,
 };
 const widths = { sidebarWidth: 640, lessonWidth: 480 };
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -62,6 +68,7 @@ function createSettings(directory, legacyFloating) {
   try {
     const data = JSON.parse(fs.readFileSync(filename, 'utf8'));
     if (!record(data) || data.version !== 1) throw new Error('unsupported settings format');
+    if (data.inputMode === 'keyboard') data.inputMode = 'hand';
     saved = Object.fromEntries(Object.entries(data).filter(([key, value]) => valid(key, value)));
   } catch (error) {
     if (error.code !== 'ENOENT') readError = '无法读取设置文件，已使用默认设置。';

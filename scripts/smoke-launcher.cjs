@@ -84,8 +84,66 @@ async function main() {
   await clickBall();
   await until(()=>evaluate(visible),'Clicking startup ball did not open the workbench');
   log('ROOT EXE STARTS QUIETLY WITH LEFT-CENTER BALL; CLICK OPENS PRELOADED PANEL');
-  await page("document.querySelector('#open-formula').click();document.querySelector('#mode-keyboard').click();document.querySelector('#formula-text').value='y=x^2+1';document.querySelector('#formula-text').dispatchEvent(new Event('input'));document.querySelector('#submit-formula').click()");
+  await page("document.querySelector('#open-formula').click();document.querySelector('#formula-text').value='y=x^2+1';document.querySelector('#formula-text').dispatchEvent(new Event('input'));document.querySelector('#submit-formula').click()");
   await until(()=>page("!document.querySelector('#formula-dialog').open"),'Packaged input did not plot');
+  for (const point of ['(0,0)', '(3,1)']) {
+    await page(`(() => {
+      document.querySelector('#open-formula').click();
+      const input = document.querySelector('#formula-text');
+      input.value = ${JSON.stringify(point)};
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      document.querySelector('#submit-formula').click();
+    })()`);
+    await until(() => page("!document.querySelector('#formula-dialog').open"), 'Packaged input did not place the point');
+  }
+  const equations = await page(`(() => {
+    document.querySelectorAll('#points input').forEach(point => point.click());
+    return ['segment', 'line'].map(kind => {
+      document.querySelector('[data-connection="' + kind + '"]').click();
+      const equation = document.querySelector('#connections [data-kind="' + kind + '"] small');
+      return equation && !equation.hidden ? equation.textContent : null;
+    });
+  })()`);
+  assert.ok(equations.every(Boolean), 'The first click should already show each equation or substitution');
+  await until(() => page(`(() => {
+    const equation = kind => document.querySelector('#connections [data-kind="' + kind + '"] small').textContent;
+    return equation('segment') === 'y = x/3，0 ≤ x ≤ 3' && equation('line') === 'y = x/3';
+  })()`), 'Root EXE did not simplify the exact equations after the first click');
+  await page(`(() => {
+    const api = window.ggbApplet;
+    const raw = api.getViewProperties(1);
+    const { width, height } = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    api.setCoordSystem(-width / 800, width / 800, -height / 800, height / 800);
+  })()`);
+  const exactTicks = "Array.from(document.querySelectorAll('#axis-labels span'), label => label.textContent).includes('1/5')";
+  await until(() => page(exactTicks), 'Root EXE did not show fractional axis labels');
+  await page("document.querySelector('#open-settings').click();document.querySelector('[data-setting=showAxisLabels]').click()");
+  await until(() => page("document.querySelector('#settings-status').textContent === '已保存。' && document.querySelector('#axis-labels').hidden"),
+    'Packaged exact-axis setting did not hide the labels');
+  await page("document.querySelector('[data-setting=showAxisLabels]').click();document.querySelector('#back-to-workspace').click()");
+  await until(() => page(exactTicks), 'Packaged exact-axis setting did not restore the labels');
+  log('ROOT EXE SHOWS EXACT SEGMENT AND LINE EQUATIONS ON CREATION, AND TOGGLES FRACTIONAL TICKS');
+  await page("document.querySelector('#reset-view').click()");
+  for (const [offset, [formula, mode]] of [
+    ['tan((x)^(2)+(y)^(2))=1', 'mode-hand'],
+    ['x**4+y**4 == 1', 'mode-python'],
+  ].entries()) {
+    await page(`(() => {
+      document.querySelector('#open-formula').click();
+      document.getElementById(${JSON.stringify(mode)}).click();
+      const input = document.querySelector('#formula-text');
+      input.value = ${JSON.stringify(formula)};
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      document.querySelector('#submit-formula').click();
+    })()`);
+    await until(() => page(`(() => {
+      const rows = document.querySelectorAll('.curve-row');
+      if (document.querySelector('#formula-dialog').open || rows.length !== ${offset + 2}) return false;
+      const name = rows[rows.length - 1].dataset.name;
+      return window.ggbApplet.getObjectType(name) === 'implicitpoly' && window.ggbApplet.isDefined(name);
+    })()`), 'The root EXE did not plot the implicit equation on the first submit: ' + formula);
+  }
+  log('ROOT EXE ACCEPTS GENERAL IMPLICIT EQUATIONS ON THE FIRST SUBMIT');
   const objects=await page('window.ggbApplet.getAllObjectNames()');
   await evaluate(`globalThis.mathPadLaunches=0;${electron}.app.on('second-instance',()=>{globalThis.mathPadLaunches++});true`);
   let launches=0;
