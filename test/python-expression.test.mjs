@@ -24,13 +24,20 @@ test('Python math functions keep natural logarithms and argument-first bases dis
     ['math.log(x, 2)', 'log(2,x)'], ['math . sin(x)+math.pi', 'sin(x)+pi'],
   ]) assert.deepEqual(compile(python), compileFormula(math), python);
 });
-test('Python equality plots supported conics and retains the implicit-equation domain restrictions', () => {
+test('Python equality shares the conic and general implicit plot routes', () => {
   assert.deepEqual(compile('x**2/25 + y**2/9 == 1'), compileFormula('x^2/25+y^2/9=1'));
   assert.equal(compile('y == x**2').kind, 'function');
   assert.equal(compile('x == 3').kind, 'equation');
   assert.throws(() => compile('x**2+y**2=1'), /使用 ==/);
-  assert.throws(() => compile('2/x**2+4/y**2 == 3'), /含变量分母/);
-  assert.throws(() => compile('x**3+y**2 == 1'), /绘图范围/);
+  for (const [python, math] of [
+    ['2/x**2+4/y**2 == 3', '2/x^2+4/y^2=3'],
+    ['x**3+y**2 == 1', 'x^3+y^2=1'],
+    ['tan(x**2+y**2) == 1', 'tan(x^2+y^2)=1'],
+  ]) {
+    const formula = compile(python);
+    assert.equal(formula.kind, 'implicit');
+    assert.deepEqual(formula, compileFormula(math));
+  }
 });
 test('unsupported Python operations, arbitrary code and malformed calls never enter the plotting engine', () => {
   assert.throws(() => compile('x^2'), /乘方使用 \*\*/);

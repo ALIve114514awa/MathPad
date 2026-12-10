@@ -1,3 +1,5 @@
+import { visit } from './exact-math.mjs';
+
 const functions = {
   sqrt: 1, nroot: 2, abs: 1, exp: 1,
   ln: 1, lg: 1, log: [1, 2],
@@ -142,7 +144,7 @@ function emit(node) {
   return node.variable ?? node.number ?? node.constant;
 }
 
-export function compileFormula(text) {
+export function parseCurveFormula(text) {
   if (text.length > 350) throw new Error('公式过长，请分成多条曲线输入。');
   const normalized = normalizeFormula(text);
   if (!normalized) throw new Error('请输入公式。');
@@ -151,14 +153,28 @@ export function compileFormula(text) {
   const right = parse(parts.at(-1));
   const functionName = /^[a-z][a-z\d]*\(x\)$/.test(parts[0]);
   if (parts.length === 1 || (parts[0] === 'y' && !usesY(right)) || functionName) {
-    if (usesY(right)) throw new Error('请写成 y=f(x)，或输入含 x、y 的二次方程。');
-    return { kind: 'function', polynomial: Number.isFinite(degree(right)), expression: emit(right) };
+    if (usesY(right)) throw new Error('请写成 y=f(x)，或输入含 x、y 的等式。');
+    return { kind: 'function', right, degree: degree(right) };
   }
   const left = parse(parts[0]);
-  if (variableDenominator(left) || variableDenominator(right)) {
-    throw new Error('公式已读取，但当前暂不支持含变量分母的隐式方程。这不是手写识别失败；可改写为 y=f(x) 后分别绘图。');
-  }
   const maxDegree = Math.max(degree(left), degree(right));
-  if (!maxDegree || maxDegree > 2) throw new Error('公式已读取，但当前仅支持 y=f(x) 或含 x、y 的二次方程；这条隐式方程超出了当前绘图范围。');
-  return { kind: 'equation', polynomial: true, expression: `${emit(left)}=${emit(right)}` };
+  if (!maxDegree) throw new Error('请在等式中使用 x 或 y，以便在坐标系中绘图。');
+  const checkJump = node => {
+    if (node.call === 'sgn' && degree(node.args[0]) > 0) {
+      throw new Error('该隐式方程包含符号函数的跳变。请按符号函数的取值分段后分别绘图。');
+    }
+  };
+  visit(left, checkJump);
+  visit(right, checkJump);
+  const generalImplicit = maxDegree > 2 || variableDenominator(left) || variableDenominator(right);
+  return { kind: generalImplicit ? 'implicit' : 'equation', left, right, degree: maxDegree };
+}
+
+export function compileFormula(text) {
+  const formula = parseCurveFormula(text);
+  const { kind, left, right } = formula;
+  return {
+    kind, polynomial: Number.isFinite(formula.degree),
+    expression: left ? `${emit(left)}=${emit(right)}` : emit(right),
+  };
 }
