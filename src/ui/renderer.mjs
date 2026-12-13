@@ -1,4 +1,4 @@
-import { compileFormula } from './expression.mjs';
+import { compileFormula, parseCurveFormula, parseExpression } from './expression.mjs';
 import { pythonToFormula } from './python-expression.mjs';
 import { readMathML } from './mathml.mjs';
 import { createGraph } from './graph.mjs';
@@ -23,6 +23,42 @@ const input = $('formula-text');
 const submit = $('submit-formula');
 const graphHost = $('graph');
 const handCanvas = $('hand-canvas');
+
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const navigation = $('workspace-tabs');
+function positionIndicator() {
+  const active = navigation.querySelector('[aria-pressed="true"]');
+  const indicator = navigation.querySelector('.nav-indicator');
+  indicator.style.transform = 'translate(' + active.offsetLeft + 'px, ' + active.offsetTop + 'px)';
+}
+new ResizeObserver(positionIndicator).observe(navigation);
+positionIndicator();
+
+function iconButton(icon, label) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'icon-button';
+  button.title = label;
+  button.setAttribute('aria-label', label);
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.classList.add('icon');
+  svg.setAttribute('aria-hidden', 'true');
+  const use = document.createElementNS(ns, 'use');
+  use.setAttribute('href', '#i-' + icon);
+  svg.append(use);
+  button.append(svg);
+  return button;
+}
+
+document.addEventListener('pointerdown', event => {
+  const button = event.target.closest('button:enabled');
+  if (!button || reducedMotion.matches || event.button !== 0 || button.closest('#graph, #hand-canvas')) return;
+  const bounds = button.getBoundingClientRect();
+  button.style.setProperty('--press-x', event.clientX - bounds.left + 'px');
+  button.style.setProperty('--press-y', event.clientY - bounds.top + 'px');
+});
+
 
 let graph;
 let colorIndex = 0;
@@ -145,13 +181,60 @@ async function loadGraph() {
   }
   geometry.setReady(Boolean(graph));
   $('open-construction').disabled = !graph;
+  for (const example of document.querySelectorAll('[data-curve-example]')) example.disabled = !graph;
   updateSubmit();
+}
+
+// Only typeset nodes accepted by the existing input parser. No user-supplied TeX.
+function inputTex(node, minimum = 0) {
+  const wrap = (tex, precedence) => precedence < minimum ? '\\left(' + tex + '\\right)' : tex;
+  if (node.op === '/') return '\\frac{' + inputTex(node.left) + '}{' + inputTex(node.right) + '}';
+  if (node.op === '^') return wrap('{' + inputTex(node.left, 5) + '}^{' + inputTex(node.right) + '}', 4);
+  if (node.op) {
+    const product = node.op === '*';
+    const precedence = product ? 2 : 1;
+    const operator = product ? (node.left.number && node.right.variable ? '' : '\\cdot ') : node.op;
+    return wrap(inputTex(node.left, precedence) + operator + inputTex(node.right, precedence + 1), precedence);
+  }
+  if (node.child) return wrap(node.sign + inputTex(node.child, 3), 3);
+  if (node.args) {
+    const [a, b] = node.args.map(arg => inputTex(arg));
+    if (node.call === 'abs') return '\\left|' + a + '\\right|';
+    if (node.call === 'sqrt') return '\\sqrt{' + a + '}';
+    if (node.call === 'nroot') return '\\sqrt[' + b + ']{' + a + '}';
+    if (node.call === 'log') return '\\log_{' + a + '}\\left(' + b + '\\right)';
+    return '\\operatorname{' + node.call + '}\\left(' + a + '\\right)';
+  }
+  if (node.constant) return node.constant === 'π' ? '\\pi ' : 'e';
+  return node.variable ?? node.number;
+}
+
+function typesetInput(target, text, syntax) {
+  target.textContent = text;
+  if (!text || !window.katex || syntax === 'properties') return;
+  try {
+    const point = syntax === 'hand' && parsePointInput(text);
+    let tex;
+    if (point) {
+      tex = '\\left(' + inputTex(parseExpression(point.x, [])) + ', ' + inputTex(parseExpression(point.y, [])) + '\\right)';
+    } else {
+      const { left, right } = parseCurveFormula(syntax === 'python' ? pythonToFormula(text) : text);
+      tex = (left ? inputTex(left) : 'y') + '=' + inputTex(right);
+    }
+    window.katex.render(tex, target, { trust: false, maxExpand: 500 });
+  } catch {
+    // During editing a partial formula may not parse yet. Submission handles errors.
+    target.textContent = text;
+  }
 }
 
 function updateSubmit() {
   const waiting = mode === 'hand' && draftFromHand && (handState === 'pending' || handState === 'error');
   submit.disabled = !graph || !input.value.trim() || waiting || Boolean(pointJob);
   submit.title = graph ? '' : '绘图组件尚未就绪。';
+  const preview = $('formula-preview');
+  preview.hidden = !dialog.open || !input.value.trim() || waiting;
+  if (!preview.hidden) typesetInput(preview, input.value.trim(), mode);
 }
 
 function cancelPointInput() {
@@ -161,6 +244,7 @@ function cancelPointInput() {
 
 function handStatus(state, message) {
   handState = state;
+  $('hand-area').classList.toggle('unavailable', state === 'error' && !hand);
   $('hand-status').textContent = message;
   $('retry-hand').hidden = state !== 'error';
   $('clear-hand').disabled = !hand;
@@ -246,18 +330,46 @@ function setMode(next) {
   updateSubmit();
 }
 
+function showPropertyPicker(open) {
+  $('property-picker').hidden = !open;
+  $('more-properties').setAttribute('aria-expanded', String(open));
+}
+$('more-properties').onclick = () => showPropertyPicker($('property-picker').hidden);
+const shortcuts = document.querySelectorAll('[data-property]');
+for (const button of shortcuts) {
+  button.onclick = () => {
+    const [name] = selected;
+    if (selected.size === 1) analysis.calculate(button.dataset.property, [curves.get(name)]);
+  };
+}
 function selectionChanged() {
   const [name] = selected;
   const property = $('property');
   const entries = selected.size === 1 ? availableProperties(curves.get(name)) : [];
   property.replaceChildren(new Option('曲线特性', ''), ...entries.map(([command, label]) => new Option(label, command)));
   property.disabled = entries.length === 0;
+  for (const button of shortcuts) {
+    button.disabled = !entries.some(([key]) => key === button.dataset.property);
+  }
+  $('more-properties').disabled = property.disabled;
+  if (property.disabled) showPropertyPicker(false);
   $('analyze').disabled = true;
   const intersect = $('intersect');
   intersect.disabled = selected.size !== 2 || !Array.from(selected, name => curves.get(name)).every(supportsExactAnalysis);
   intersect.title = selected.size === 2 && intersect.disabled ? '当前选中的曲线组合暂不支持精确求交。' : '';
   $('differentiate-selected').disabled = selected.size !== 1 || curves.get(name).kind !== 'function';
+  $('selection-hint').textContent = selected.size === 0 ? '选一条曲线分析特性，选两条求交点。'
+    : selected.size > 2 ? '最多选择两条曲线进行分析。'
+    : selected.size === 2 ? intersect.title || '已选择两条曲线，可求交点。'
+    : !entries.length ? '这条曲线暂不支持精确分析。' : '';
   if ($('results').ariaBusy === 'false') showText($('analysis-message'), '');
+}
+
+function updateVisibilityButton(button, curve) {
+  const label = (curve.visible ? '隐藏 ' : '显示 ') + curve.text;
+  button.title = label;
+  button.setAttribute('aria-label', label);
+  button.querySelector('use').setAttribute('href', curve.visible ? '#i-eye' : '#i-eye-off');
 }
 
 function addCurveRow(curve, previousRow) {
@@ -279,18 +391,34 @@ function addCurveRow(curve, previousRow) {
     selectionChanged();
   };
 
-  const formula = document.createElement('span');
+  const formula = document.createElement('label');
+  checkbox.id = 'select-' + curve.name;
+  formula.htmlFor = checkbox.id;
   formula.className = 'curve-formula';
   formula.title = curve.text;
   const dot = document.createElement('span');
   dot.className = 'curve-color';
   dot.style.backgroundColor = `rgb(${curve.color.join(',')})`;
-  formula.append(dot, curve.text);
+  const value = document.createElement('span');
+  typesetInput(value, curve.text, curve.inputMode);
+  formula.append(dot, value);
 
-  const edit = document.createElement('button');
-  edit.type = 'button'; edit.dataset.edit = ''; edit.textContent = '编辑';
+  const visibility = iconButton('eye', '隐藏');
+  visibility.dataset.visibility = '';
+  updateVisibilityButton(visibility, curve);
+  visibility.onclick = () => setCurveVisibility(curve, !curve.visible);
+
+  const more = iconButton('more', '更多操作 · ' + curve.text);
+  const menu = document.createElement('div');
+  menu.className = 'curve-menu';
+  menu.popover = 'auto';
+  more.popoverTargetElement = menu;
+  const edit = iconButton('edit', '编辑');
+  edit.dataset.edit = '';
+  edit.append('编辑');
   edit.setAttribute('aria-label', `编辑 ${curve.text}`);
   edit.onclick = () => {
+    menu.hidePopover();
     if (derivativeGroup.owns(curve.name) || calculator.referencesDerivativeSource(curve.name)) {
       calculator.suspendDerivative(); lesson.pause();
     }
@@ -298,24 +426,36 @@ function addCurveRow(curve, previousRow) {
     else openFormula(curve);
   };
 
-  const visibility = document.createElement('button');
-  visibility.type = 'button';
-  visibility.dataset.visibility = '';
-  visibility.textContent = curve.visible ? '隐藏' : '显示';
-  visibility.onclick = () => {
-    setCurveVisibility(curve, !curve.visible);
-  };
-
-  const remove = document.createElement('button');
-  remove.type = 'button';
-  remove.textContent = '删除';
+  const remove = iconButton('clear', '删除');
+  remove.append('删除');
+  remove.setAttribute('aria-label', '删除 ' + curve.text);
   remove.onclick = () => {
+    const animate = menu.matches(':popover-open') && !reducedMotion.matches;
+    menu.hidePopover();
+    if (animate) {
+      // Keep only an inert visual placeholder while the live curve is removed.
+      const ghost = document.createElement('li');
+      ghost.inert = true;
+      ghost.className = 'leaving-curve';
+      ghost.style.height = row.offsetHeight + 'px';
+      ghost.append(formula.cloneNode(true));
+      item.before(ghost);
+      ghost.animate([{ opacity: 1 }, { opacity: 0, height: 0 }], { duration: 180, easing: 'ease-in' })
+        .onfinish = () => ghost.remove();
+    }
     removeCurve(curve.name);
   };
-  row.append(checkbox, formula, edit, visibility, remove);
+  menu.append(edit, remove);
+  row.append(checkbox, formula, visibility, more, menu);
   item.append(row);
   if (previousRow) previousRow.parentElement.replaceWith(item);
-  else $('curves').append(item);
+  else {
+    $('curves').append(item);
+    if (!reducedMotion.matches && item.offsetHeight) {
+      item.animate([{ height: 0, opacity: 0, overflow: 'clip' }, { height: item.offsetHeight + 'px', opacity: 1, overflow: 'clip' }],
+        { duration: 220, easing: 'ease-out' });
+    }
+  }
   updateCount();
 }
 
@@ -335,10 +475,22 @@ function openFormula(curve) {
   submit.textContent = curve ? '保存修改并绘图' : '插入并绘图';
   showText($('formula-error'), '');
   dialog.showModal();
+  dialog.scrollTop = 0;
   setMode(curve?.inputMode ?? settings.values?.inputMode ?? 'hand');
-  if (curve) input.focus();
+  if (curve || (mode === 'hand' && window.innerHeight < 540)) input.focus();
 }
 $('open-formula').onclick = () => openFormula();
+for (const example of document.querySelectorAll('[data-curve-example]')) {
+  example.onclick = () => {
+    try {
+      const curve = addExpression(example.dataset.curveExample);
+      document.getElementById('select-' + curve.name).click();
+      revealPlot();
+    } catch (error) {
+      showText($('analysis-message'), error.message);
+    }
+  };
+}
 $('open-construction').onclick = () => {
   geometry.stopPicking();
   construction.open();
@@ -403,7 +555,7 @@ async function plotFormula() {
     const inputMode = mode;
     const values = inputMode === 'hand' ? parsePointInput(text) : undefined;
     if (values) {
-      if (editingName) throw new Error('正在编辑曲线。添加点请使用「新增公式」或「放置点」。');
+      if (editingName) throw new Error('正在编辑曲线。添加点请使用「添加函数」或「放置点」。');
       const current = pointJob = requestCalculation('construction', { type: 'point', values });
       updateSubmit();
       const { result, error } = await current.promise;
@@ -418,9 +570,11 @@ async function plotFormula() {
     if (editingName) editExpression(editingName, text, inputMode);
     else addExpression(text, undefined, inputMode);
     closeFormula();
+    revealPlot();
   } catch (error) {
     showText($('formula-error'), error.message || '未能绘图。');
     input.focus();
+    $('formula-error').scrollIntoView({ block: 'nearest' });
   }
 }
 function addExpression(text, colorOverride, inputMode = 'hand', construction) {
@@ -467,7 +621,10 @@ function editExpression(name, text, inputMode = 'hand', construction) {
 function setCurveVisibility(curve, visible) {
   curve.visible = visible; graph.show(curve.name, visible);
   const row = document.querySelector(`.curve-row[data-name="${curve.name}"]`);
-  if (row) { row.dataset.visible = String(visible); row.querySelector('[data-visibility]').textContent = visible ? '隐藏' : '显示'; }
+  if (row) {
+    row.dataset.visible = String(visible);
+    updateVisibilityButton(row.querySelector('[data-visibility]'), curve);
+  }
   analysis.refreshVisibility(); lesson.refresh();
 }
 function removeCurve(name) {
@@ -508,7 +665,7 @@ function synchronizeDerivative(result, sourceName) {
     for (const curve of generatedDerivativeCurves) if (curve !== source) removeCurve(curve.name);
     generatedDerivativeCurves = created;
     derivativeGroup.mount(source, derivatives, teaching.order);
-    $('derivative-status').textContent = teaching.order > 1 ? '已同步原函数、一阶导函数和所选高阶导函数；切线与变化率演示始终使用一阶导数。' : '原函数与一阶导函数已同步到右侧坐标系。';
+    $('derivative-status').textContent = teaching.order > 1 ? '已同步原函数、一阶导函数和所选高阶导函数；切线与变化率演示始终使用一阶导数。' : '原函数与一阶导函数已同步到坐标系。';
     pendingDerivative = undefined;
     $('derivative-status').dataset.state = 'ready';
   } catch (error) {
@@ -530,7 +687,11 @@ $('analyze').onclick = () => {
 $('intersect').onclick = () => {
   if (selected.size === 2) analysis.calculate('Intersect', Array.from(selected, name => curves.get(name)));
 };
-$('reset-view').onclick = () => graph.resetView();
+function revealPlot() {
+  if (matchMedia('(max-width: 620px)').matches) $('graph-workspace').scrollTop = 0;
+}
+$('place-point').addEventListener('click', revealPlot);
+$('reset-view').onclick = () => { graph.resetView(); revealPlot(); };
 $('clear-all').onclick = () => {
   pendingDerivative = undefined;
   calculator.reset(); lesson.clear(); closeFormula();
@@ -566,11 +727,18 @@ let returnWorkspace = 'graph-workspace';
 const calculator = initializeCalculator(addExpression, {
   onDerivative: synchronizeDerivative,
   onEdit: () => { pendingDerivative = undefined; lesson.clear(); },
-  onWorkspace(id) {
+  onWorkspace(id, panel) {
     geometry.stopPicking();
     if (id !== 'graph-workspace') lesson.pause();
     const inSettings = id === 'settings-workspace';
-    $('open-settings').hidden = $('clear-all').hidden = $('workspace-tabs').hidden = inSettings;
+    $('graph-heading').hidden = id !== 'graph-workspace';
+    $('page-title').textContent = panel === 'curves-panel' ? '函数与图像' : '导数教学';
+    positionIndicator();
+    if (id === 'graph-workspace') {
+      $('input-sidebar').scrollTop = 0;
+      $('graph-workspace').scrollTop = 0;
+      resizeGraph();
+    }
     if (inSettings) {
       document.querySelector('.settings-scroll').scrollTop = 0;
       $('settings-title').focus();
@@ -579,7 +747,7 @@ const calculator = initializeCalculator(addExpression, {
 });
 $('back-to-workspace').onclick = () => {
   calculator.workspace(returnWorkspace);
-  $('open-settings').focus();
+  navigation.querySelector('[aria-pressed="true"]').focus();
 };
 await settings.load();
 loadGraph();

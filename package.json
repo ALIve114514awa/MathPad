@@ -2,7 +2,7 @@
   "name": "math-pad",
   "productName": "MathPad",
   "version": "0.5.2",
-  "description": "A floating graphing panel for Windows presentations",
+  "description": "A Windows classroom workspace for interactive math demonstrations, accessible from a floating button",
   "main": "src/main.cjs",
   "private": true,
   "license": "UNLICENSED",

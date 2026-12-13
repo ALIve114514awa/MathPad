@@ -2,8 +2,20 @@ import { compileFormula } from './expression.mjs';
 
 const $ = (id) => document.getElementById(id);
 
+// Some 0.5.2 derivations contain JS escape characters instead of TeX
+// delimiters. Repair these display tokens only, never the worker result.
+function displayTex(text) {
+  return text
+    .replace(/\x0crac\{/g, '\\frac{')
+    .replace(/(?<!\\)left\(/g, '\\left(').replace(/\x0dight\)/g, '\\right)')
+    .replace(/^Delta=/, '\\Delta=')
+    .replace(/quad\x09ext\{或\}quad /g, '\\quad\\text{或}\\quad ')
+    .replace(/(cos|sin)( ?2?)\x09heta/g, '\\$1$2\\theta')
+    .replace(/,quad/g, ',\\quad ');
+}
+
 export function renderCalculationMath(element, text, fallback) {
-  if (text && window.katex) window.katex.render(text, element, { throwOnError: false, trust: false, maxExpand: 500 });
+  if (text && window.katex) window.katex.render(displayTex(text), element, { throwOnError: false, trust: false, maxExpand: 500 });
   else element.textContent = fallback ?? text;
 }
 
@@ -31,24 +43,27 @@ export function requestCalculation(kind, input, timeoutMessage = '本次计算�
 export function initializeCalculator(plot, { onDerivative = () => {}, onEdit = () => {}, onWorkspace = () => {} } = {}) {
   const jobs = new Map();
   let derivativeSource;
+  let currentPanel = 'curves-panel';
   function workspace(id) {
     for (const button of document.querySelectorAll('[data-workspace]')) {
       const active = button.dataset.workspace === id;
-      button.setAttribute('aria-pressed', String(active));
       $(button.dataset.workspace).hidden = !active;
+      if (!button.dataset.panel) button.setAttribute('aria-pressed', String(active));
     }
-    onWorkspace(id);
-  }
-  for (const button of document.querySelectorAll('[data-workspace]')) button.onclick = () => workspace(button.dataset.workspace);
-  function panel(id) {
-    workspace('graph-workspace');
     for (const button of document.querySelectorAll('[data-panel]')) {
-      const active = button.dataset.panel === id;
-      button.setAttribute('aria-pressed', String(active));
+      const active = button.dataset.panel === currentPanel;
       $(button.dataset.panel).hidden = !active;
+      button.setAttribute('aria-pressed', String(active && id === 'graph-workspace'));
     }
+    onWorkspace(id, currentPanel);
   }
-  for (const button of document.querySelectorAll('[data-panel]')) button.onclick = () => panel(button.dataset.panel);
+  function panel(id) {
+    currentPanel = id;
+    workspace('graph-workspace');
+  }
+  for (const button of document.querySelectorAll('#workspace-tabs button')) {
+    button.onclick = () => button.dataset.panel ? panel(button.dataset.panel) : workspace(button.dataset.workspace);
+  }
 
   const math = renderCalculationMath;
 

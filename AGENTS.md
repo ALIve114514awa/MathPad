@@ -6,8 +6,9 @@
 
 ## 项目与入口
 
-Math Pad 是用于 Windows 10 / 11 x64 的 Electron 数学工作台，面向 PPT 旁的函数绘图、导数教学和数列计算。用户入口是仓库根目录的 `MathPad.exe`，运行时需要同级的 `runtime/` 与 `portable-manifest.json`。
+Math Pad 是面向课堂的数学演示工作台。教师点击屏幕边缘的悬浮球即可打开工作台，向学生演示函数图像、变化过程和曲线特性，讲解导数、点与连线及数列。当前版本使用 Electron，面向 Windows 10 / 11 x64。用户入口是仓库根目录的 `MathPad.exe`，运行时需要同级的 `runtime/` 与 `portable-manifest.json`。
 
+- 工作台始终按普通窗口设计，包括希沃大屏。禁止主动全屏、强制最大化或单独设计全屏大屏模式。保留 Windows 原生标题栏、手动调整窗口大小、任务栏最小化与恢复行为。
 - 主窗口生命周期、单实例、托盘和本地资源路由在 `src/main.cjs`。新增本地页面资源时，将对应路径加入这里的资源映射。
 - 悬浮球窗口和拖动入口在 `src/floating-window.cjs`，吸附和收起在 `src/floating-dock.cjs`，外观和输入事件在 `src/ui/floating.*`。悬浮球置顶且不抢焦点。默认启动只显示屏幕左边缘的悬浮球，点击球或托盘图标才打开工作台。
 - `src/settings.cjs` 负责校验和持久化设置。设置页和托盘的「启用悬浮窗」都使用 `showBall`。设置和悬浮球位置保存在 Electron 用户配置目录，分别使用 `settings.json` 和 `floating-window.json`。

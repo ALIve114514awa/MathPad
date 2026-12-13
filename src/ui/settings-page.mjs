@@ -16,6 +16,26 @@ export function initializeSettings(onChange) {
   const bridge = window.mathPadSettings;
   const methods = $('analysis-methods');
   for (const [key, [label, choices]] of Object.entries(analysisMethods)) {
+    if (choices.length === 2) {
+      const group = document.createElement('div');
+      group.className = 'setting-choices';
+      group.setAttribute('role', 'radiogroup');
+      group.setAttribute('aria-label', label);
+      const name = document.createElement('span');
+      name.textContent = label;
+      group.append(name);
+      for (const [value, text] of choices) {
+        const option = document.createElement('label');
+        const radio = document.createElement('input');
+        radio.type = 'radio';
+        radio.name = radio.dataset.setting = key;
+        radio.value = value;
+        option.append(radio, text);
+        group.append(option);
+      }
+      methods.append(group);
+      continue;
+    }
     const row = document.createElement('label');
     row.className = 'setting-row';
     const select = document.createElement('select');
@@ -39,6 +59,7 @@ export function initializeSettings(onChange) {
     for (const control of controls) {
       const value = values[control.dataset.setting];
       if (control.type === 'checkbox') control.checked = value;
+      else if (control.type === 'radio') control.checked = control.value === value;
       else control.value = String(value);
     }
     document.querySelector('[data-setting="retractDelay"]').disabled = !values.retractBall;

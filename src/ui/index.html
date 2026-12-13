@@ -11,53 +11,85 @@
   <script type="module" src="/renderer.mjs"></script>
 </head>
 <body>
-  <header class="heading">
-    <div><span class="eyebrow">MATH PAD</span><h1>函数工作台</h1></div>
+  <svg class="icon-library" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="i-graph" viewBox="0 0 24 24"><path d="M4 3v17h17M2 13c4 0 5-6 8-6s4 8 7 8c2 0 3-3 5-9"/></symbol>
+    <symbol id="i-derivative" viewBox="0 0 24 24"><path d="M3 4c1 10 5 15 10 15s7-5 8-10M3 20 20 3"/><circle cx="9" cy="14" r="2.2" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-sequence" viewBox="0 0 24 24"><path d="M18.5 7V4H5.8l7.4 8-7.4 8h12.7v-3"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="m9.4 4 .6-2h4l.6 2 2 .95 2.05-.6 2 3.5-1.6 1.65.18 2.5-.18 2.5 1.6 1.65-2 3.5-2.05-.6-2 .95-.6 2h-4l-.6-2-2-.95-2.05.6-2-3.5 1.6-1.65L4.77 12l.18-2.5-1.6-1.65 2-3.5 2.05.6Z"/><circle cx="12" cy="12" r="3.4"/></symbol>
+    <symbol id="i-add" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+    <symbol id="i-construction" viewBox="0 0 24 24"><path d="M4 17Q4 5 17 5M7 19h13V7" stroke-dasharray="2 3"/><circle cx="4" cy="19" r="2.2"/><circle cx="20" cy="5" r="2.2"/></symbol>
+    <symbol id="i-point" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2" fill="currentColor" stroke="none"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/></symbol>
+    <symbol id="i-reset" viewBox="0 0 24 24"><path d="M3.5 4v6h6M4 10a8.5 8.5 0 1 1 .7 6"/></symbol>
+    <symbol id="i-clear" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M6 6l1 14q0 1 1 1h8q1 0 1-1l1-14m-8 4v7m4-7v7"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M2.5 2.5l19 19M9.5 5.5Q16 3 22 12q-1 2-3 4m-4 2Q7 21 2 12q1-2 3-4m4 2a3 3 0 0 0 4 4"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></g></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="m4 16 12-12q1-1 2 0l2 2q1 1 0 2L8 20l-5 1Z M14 6l4 4"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></symbol>
+    <symbol id="i-parabola" viewBox="0 0 24 24"><path d="M2 3Q12 37 22 3"/></symbol>
+    <symbol id="i-sine" viewBox="0 0 24 24"><path d="M1 12Q6-3 12 12T23 12"/></symbol>
+    <symbol id="i-line" viewBox="0 0 24 24"><path d="M3 19 21 5"/></symbol>
+  </svg>
+  <nav class="workspace-tabs" id="workspace-tabs" aria-label="工作区">
+    <span class="nav-indicator" aria-hidden="true"></span>
+    <button type="button" data-workspace="graph-workspace" data-panel="curves-panel" aria-controls="curves-panel" aria-label="函数" title="函数" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-graph"/></svg><span>函数</span></button>
+    <button type="button" data-panel="derivative-workspace" aria-controls="derivative-workspace" aria-label="导数" title="导数" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-derivative"/></svg><span>导数</span></button>
+    <button type="button" data-workspace="sequence-workspace" aria-controls="sequence-workspace" aria-label="数列" title="数列" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-sequence"/></svg><span>数列</span></button>
+    <div class="nav-spacer"></div>
+    <button type="button" id="open-settings" data-workspace="settings-workspace" aria-controls="settings-workspace" aria-label="设置" title="设置" aria-pressed="false" disabled><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg><span>设置</span></button>
+  </nav>
+  <div class="workbench">
+  <p id="settings-error" class="notice settings-error" role="alert" hidden></p>
+  <header class="heading" id="graph-heading">
+    <h1 id="page-title">函数与图像</h1>
     <div class="heading-actions">
-      <div class="ready" id="graph-state" role="status">正在加载绘图组件…</div>
-      <button id="clear-all" type="button" title="清空曲线、点、连线、分析结果和教学演示">清空全部</button>
-      <button id="open-settings" type="button" data-workspace="settings-workspace" aria-pressed="false" aria-controls="settings-workspace" disabled>设置</button>
+      <button id="place-point" type="button" aria-pressed="false" disabled><svg class="icon" aria-hidden="true"><use href="#i-point"/></svg><span>放置点</span></button>
+      <button id="reset-view" type="button" title="重置视图" aria-label="重置视图" disabled><svg class="icon" aria-hidden="true"><use href="#i-reset"/></svg><span>重置视图</span></button>
+      <button id="clear-all" type="button" title="清空曲线、点、连线、分析结果和教学演示" aria-label="清空全部"><svg class="icon" aria-hidden="true"><use href="#i-clear"/></svg><span>清空全部</span></button>
     </div>
   </header>
-  <p id="settings-error" class="notice settings-error" role="alert" hidden></p>
-  <nav class="workspace-tabs" id="workspace-tabs" aria-label="工作区">
-    <button type="button" data-workspace="graph-workspace" aria-pressed="true">函数与导数</button>
-    <button type="button" data-workspace="sequence-workspace" aria-pressed="false">数列</button>
-  </nav>
   <main class="workspace" id="graph-workspace">
     <aside id="input-sidebar" class="sidebar" aria-label="曲线、导数与分析">
-      <nav class="sidebar-tabs" aria-label="函数工具">
-        <button type="button" data-panel="curves-panel" aria-pressed="true">曲线与分析</button>
-        <button type="button" data-panel="derivative-workspace" aria-pressed="false">导数教学</button>
-      </nav>
       <div id="curves-panel" class="sidebar-panel">
       <div class="plot-entries">
-        <button class="formula-entry" id="open-formula" type="button" aria-haspopup="dialog">
-          <span class="plus" aria-hidden="true">＋</span><span>新增公式</span>
-        </button>
-        <button id="open-construction" type="button" aria-haspopup="dialog" disabled>按特性绘图</button>
+        <button class="formula-entry primary" id="open-formula" type="button" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#i-add"/></svg>添加函数</button>
+        <button id="open-construction" type="button" aria-haspopup="dialog" disabled><svg class="icon" aria-hidden="true"><use href="#i-construction"/></svg>按特性绘图</button>
       </div>
       <section class="curves-section" aria-labelledby="curves-title">
         <div class="section-heading"><h2 id="curves-title">曲线</h2><span id="curve-count" class="badge">0</span></div>
-        <p id="empty-curves" class="empty">添加公式后，曲线会出现在右侧坐标系。</p>
+        <div id="empty-curves" class="empty">
+          <p>点击示例，绘制第一条曲线</p>
+          <div class="curve-examples">
+            <button type="button" data-curve-example="x^2-4" disabled><svg class="icon" aria-hidden="true"><use href="#i-parabola"/></svg>y = x² − 4</button>
+            <button type="button" data-curve-example="sin(x)" disabled><svg class="icon" aria-hidden="true"><use href="#i-sine"/></svg>y = sin x</button>
+            <button type="button" data-curve-example="2x+1" disabled><svg class="icon" aria-hidden="true"><use href="#i-line"/></svg>y = 2x + 1</button>
+          </div>
+        </div>
         <ul id="curves" class="curves"></ul>
       </section>
       <section class="analysis-section" aria-labelledby="analysis-title">
-        <h2 id="analysis-title">分析</h2>
+        <h2 id="analysis-title">曲线分析</h2>
         <div class="analysis-actions">
-          <button id="intersect" type="button" disabled>求交点</button>
-          <button id="differentiate-selected" type="button" disabled>求导教学</button>
-          <select id="property" aria-label="曲线特性" disabled><option value="">曲线特性</option></select>
-          <button id="analyze" type="button" disabled>计算</button>
+          <button data-property="Root" type="button" disabled>零点</button>
+          <button data-property="Extremum" type="button" disabled>极值</button>
+          <button id="intersect" type="button" disabled>交点</button>
+          <button id="differentiate-selected" type="button" disabled>求导</button>
+          <button id="more-properties" type="button" aria-expanded="false" aria-controls="property-picker" disabled>更多<svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></button>
           <button id="cancel-analysis" type="button" hidden>取消计算</button>
         </div>
-        <p id="selection-hint" class="muted">勾选一条曲线查看特性，勾选两条曲线求交点。</p>
+        <div id="property-picker" hidden>
+          <select id="property" aria-label="曲线特性" disabled><option value="">曲线特性</option></select>
+          <button id="analyze" type="button" disabled>计算</button>
+        </div>
+        <p id="selection-hint" class="muted">选一条曲线分析特性，选两条求交点。</p>
         <p id="analysis-message" class="notice" role="status" hidden></p>
         <ul id="results" class="results" aria-label="分析结果" aria-busy="false"></ul>
       </section>
       <section class="geometry-section" aria-labelledby="geometry-title">
         <h2 id="geometry-title">点与连线</h2>
-        <p id="geometry-empty" class="empty">在画板下方输入 (x, y)，或到坐标系中放置点。</p>
+        <p id="geometry-empty" class="empty">直接输入坐标 (x, y)，或在图上放置点。</p>
         <ul id="points" class="geometry-list" aria-label="点"></ul>
         <div id="connection-tools" class="connection-tools" hidden>
           <p class="muted">按顺序勾选点，再选择连线方式。</p>
@@ -73,9 +105,8 @@
       </section>
       </div>
   <section id="derivative-workspace" class="sidebar-panel" aria-labelledby="derivative-title" hidden>
-    <div class="calculation-intro"><h2 id="derivative-title">导函数与导数</h2><p>公式、图像与斜率在同一工作台对照。</p></div>
+    <div class="calculation-intro"><h2 id="derivative-title">求导与演示</h2></div>
     <div class="lesson-examples" aria-label="导数教学示例">
-      <span class="muted">课堂演示</span>
       <button type="button" data-lesson-example="quadratic">割线 → 切线</button>
       <button type="button" data-lesson-example="stationary">零导数≠极值</button>
       <button type="button" data-lesson-example="corner">尖点与不可导</button>
@@ -97,14 +128,7 @@
     </aside>
     <div id="sidebar-resizer" class="sidebar-resizer" role="separator" aria-label="调整输入边栏宽度" aria-controls="input-sidebar" aria-orientation="vertical" tabindex="0" title="拖动调整宽度；双击恢复默认；方向键微调"></div>
     <section class="plot" aria-label="函数坐标系">
-      <div class="plot-heading">
-        <h2>坐标系</h2>
-        <div class="plot-actions">
-          <span id="point-placement-hint" class="muted" role="status" hidden>单击定位 · Esc 取消</span>
-          <button id="place-point" type="button" aria-pressed="false" disabled>放置点</button>
-          <button id="reset-view" type="button" disabled>重置视图</button>
-        </div>
-      </div>
+      <span id="point-placement-hint" class="muted" role="status" hidden>单击定位 · Esc 取消</span>
       <div id="graph" class="graph">
         <div id="axis-labels" class="axis-labels" role="group" aria-label="坐标轴刻度" hidden></div>
         <div id="point-placement" class="point-placement" hidden></div>
@@ -114,7 +138,7 @@
         <span id="graph-message-detail">正在加载本地绘图资源。</span>
         <button id="retry-graph" type="button" hidden>重新加载</button>
       </div>
-      <footer>Made with <span>GeoGebra®</span> <span class="divider">·</span> www.geogebra.org</footer>
+      <footer><span id="graph-state" role="status">正在加载绘图组件…</span><span>Made with GeoGebra® <span class="credit-url">· www.geogebra.org</span></span></footer>
     </section>
     <div id="lesson-resizer" class="sidebar-resizer lesson-resizer" role="separator" aria-label="调整演示边栏宽度" aria-controls="derivative-teaching" aria-orientation="vertical" tabindex="0" title="拖动调整宽度；双击恢复默认；方向键微调"></div>
       <aside id="derivative-teaching" class="sidebar derivative-teaching" aria-label="导数动态演示" hidden>
@@ -173,7 +197,7 @@
           </fieldset>
           <fieldset>
             <legend>公式输入</legend>
-            <label class="setting-row">新增公式默认方式<select data-setting="inputMode"><option value="hand">画板</option><option value="python">Python 表达式</option></select></label>
+            <label class="setting-row">默认输入方式<select data-setting="inputMode"><option value="hand">手写与键盘</option><option value="python">Python 表达式</option></select></label>
             <label class="setting-row">手写画布<select data-setting="handHeight"><option value="standard">标准</option><option value="tall">加高</option></select></label>
             <p class="setting-help">手写识别需要联网。键盘和 Python 表达式可离线使用。</p>
           </fieldset>
@@ -207,19 +231,22 @@
       <button id="reset-settings" type="button">恢复默认设置</button>
     </div>
   </section>
+  </div>
   <dialog id="formula-dialog" aria-labelledby="formula-title">
     <form id="formula-form" novalidate>
       <div class="dialog-heading">
-        <div><span class="eyebrow">公式输入</span><h2 id="formula-title">新增公式或点</h2></div>
-        <button type="button" id="dismiss-formula" class="icon-button" aria-label="关闭公式面板">×</button>
+        <h2 id="formula-title">新增公式或点</h2>
+        <button type="button" id="dismiss-formula" class="icon-button" aria-label="关闭公式面板"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
       </div>
       <div class="input-modes" aria-label="输入方式">
-        <button id="mode-hand" type="button" aria-pressed="true">画板</button>
-        <button id="mode-python" type="button" aria-pressed="false">Python 表达式</button>
+        <button id="mode-hand" type="button" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-edit"/></svg>手写与键盘</button>
+        <button id="mode-python" type="button" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-code"/></svg>Python 表达式</button>
       </div>
       <div id="hand-area">
         <p class="muted">手写笔画会发送给 WIRIS 在线识别。也可在下方直接输入公式或坐标。</p>
-        <div id="hand-canvas" aria-label="手写公式画布"></div>
+        <div class="hand-sheet">
+          <div id="hand-canvas" aria-label="手写公式画布"></div>
+        </div>
         <div class="hand-tools">
           <p id="hand-status" class="muted" role="status">正在加载手写组件…</p>
           <button id="clear-hand" type="button" disabled>清空</button>
@@ -229,13 +256,15 @@
       <div id="typed-entry">
         <label for="formula-text" id="formula-label">输入公式</label>
         <input id="formula-text" type="text" placeholder="例如 y=x^2 或 (1/2, sqrt(2))" maxlength="350" spellcheck="false" autocomplete="off" inputmode="text">
+        <output id="formula-preview" for="formula-text" aria-label="公式预览" hidden></output>
         <div class="symbols" aria-label="常用数学符号">
           <button type="button" data-symbol="^2" data-python-symbol="**2">x²</button><button type="button" data-symbol="/">a/b</button>
           <button type="button" data-symbol="sqrt()" data-caret="-1">√</button><button type="button" data-symbol="abs()" data-caret="-1">|x|</button>
           <button type="button" data-symbol="π" data-python-symbol="pi">π</button><button type="button" data-symbol="sin()" data-caret="-1">sin</button>
           <button type="button" data-symbol="log()" data-caret="-1">log</button><button type="button" data-symbol="=" data-python-symbol="==">=</button>
         </div>
-        <section id="python-reference" class="syntax-reference" aria-label="Python 数学表达式语法说明" hidden>
+        <details id="python-reference" class="syntax-reference" aria-label="Python 数学表达式语法说明" hidden>
+          <summary>语法参考与示例</summary>
           <p><strong>Python 数学语法</strong> · 本地解析、离线绘图，无需安装 Python。函数与常数直接填写名称，例如 <code>sin(x)</code>、<code>pi</code>。</p>
           <table>
             <tbody>
@@ -249,7 +278,7 @@
           </table>
           <p>每次输入一条数学表达式，按实数范围绘图。此模式支持上表中的语法子集；暂不支持 <code>import</code>、<code>def</code>、循环、数组、条件表达式、<code>//</code> 和 <code>%</code>。</p>
           <div class="examples"><span>填入示例</span><button type="button" data-python-example="x**2 + sin(x)">复合函数</button><button type="button" data-python-example="log(x, 2)">对数函数</button><button type="button" data-python-example="x**2/25 + y**2/9 == 1">椭圆</button></div>
-        </section>
+        </details>
       </div>
       <p id="formula-error" class="error" role="alert" hidden></p>
       <div class="dialog-actions">
