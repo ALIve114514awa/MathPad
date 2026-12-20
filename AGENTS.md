@@ -8,7 +8,7 @@
 
 - `main` 仅做算法适配和显示适配。保留现有界面和操作流程，可修复计算、推导、公式排版、图像标注及窗口缩放下的显示问题。
 - `codex/material-workbench` 负责工作台前端重构，包括导航、布局、控件、主题和动效。沿用现有数学计算与推导，保留桌面窗口行为。
-- 本机使用两个 Git 工作树并行开发。`Math pad` 对应 `codex/material-workbench`，同级的 `Math pad - 迁移前副本 2026-12-13` 对应 `main`。用 `git worktree list` 核对实际路径，在对应目录内修改、验证、暂存和提交。保持两个目录的分支分配。
+- 本机使用两个 Git 工作树并行开发。`Math pad` 对应 `codex/material-workbench`，同级的 `Math pad - main` 对应 `main`。用 `git worktree list` 核对实际路径，在对应目录内修改、验证、暂存和提交。保持两个目录的分支分配。
 - 开始修改前核对当前分支。跨分支需求拆分提交，算法和显示修复从 `main` 同步到前端分支，避免把前端重构带入 `main`。具体示例见[分支分工](docs/DEVELOPMENT.md#分支分工)。
 
 ## 项目与入口
