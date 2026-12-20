@@ -70,6 +70,21 @@ npm run test:portable
 
 `npm run make` 才会生成常规 ZIP，`npm run portable` 会同时生成 ZIP 和根目录便携版。只更新源码、运行文件或上传仓库时不要运行这两个命令。若提前下载了官方 Electron ZIP，可用 `MATHPAD_ELECTRON_ZIP_DIR` 指定其所在目录；默认安装和构建不需要这项设置。
 
+## Windows 安装包
+
+在 `release` 工作树中使用 Node.js 24 和 [Inno Setup 7](https://jrsoftware.org/inno-setup/downloads)，确保 `ISCC.exe` 在 PATH 中，并保留编译器自带的简体中文语言文件。
+
+```powershell
+npm.cmd ci
+npm.cmd test
+npm.cmd run installer
+Get-FileHash .\out\installer\MathPad-Setup-*-x64.exe
+```
+
+该命令先用 Electron Forge 从源码生成 Windows x64 应用，再用 `scripts/installer.iss` 将应用目录及随包许可压缩为单个安装文件。版本来自 `package.json`。安装到当前用户目录后，快捷方式直接启动安装目录的 `MathPad.exe`。此命令不会更新根目录的便携版。发布前核对安装、启动、卸载和 SHA-256，标签指向已验证的 `release` 提交。
+
+## 离线资源与持续集成
+
 `vendor/geogebra/` 包含固定版本官方资源、来源、SHA-256 清单和许可。构建前逐个校验资源，缺失时中止。如需重新导入，先下载 `vendor/geogebra/manifest.json` 记录的官方 ZIP，再运行 `./scripts/import-geogebra.ps1 -Archive <ZIP路径>`。脚本只接受清单中固定 SHA-256 的版本。
 
 GitHub Actions 在 Windows Server 2022 / 2025 的干净环境安装依赖，执行单元测试、离线集成、许可、运行文件及迁移测试。原生焦点检查仅在本机交互桌面执行；完整性检查和实际入口启动检查继续在 CI 执行。工作流不发布或更新 ZIP。

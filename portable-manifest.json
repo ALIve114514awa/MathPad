@@ -325,8 +325,8 @@
     },
     {
       "path": "runtime/resources/app.asar",
-      "size": 53486913,
-      "sha256": "eabdc9fb49efc693b8ddb5f39b61fb5ed7468447aec0d7dc4ba004f4b026f205"
+      "size": 53505847,
+      "sha256": "67d516ae0158a564d374194eb0a75dd99badf40f675a5786326eb53155550f61"
     },
     {
       "path": "runtime/resources/licenses/Commander-LICENSE.txt",

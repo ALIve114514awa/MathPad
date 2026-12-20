@@ -24,6 +24,7 @@
     "verify:portable": "node scripts/verify-portable.cjs",
     "make": "electron-forge make --platform win32 --arch x64",
     "package": "electron-forge package --platform win32 --arch x64",
+    "installer": "npm run package && iscc /Qp /DAppVersion=%npm_package_version% scripts\\installer.iss",
     "portable:local": "npm run package && node scripts/sync-portable.cjs",
     "portable": "npm run make && node scripts/sync-portable.cjs"
   },
