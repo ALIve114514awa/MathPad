@@ -31,7 +31,9 @@ function positionIndicator() {
   const indicator = navigation.querySelector('.nav-indicator');
   indicator.style.transform = 'translate(' + active.offsetLeft + 'px, ' + active.offsetTop + 'px)';
 }
-new ResizeObserver(positionIndicator).observe(navigation);
+const indicatorObserver = new ResizeObserver(positionIndicator);
+indicatorObserver.observe(navigation);
+for (const tab of navigation.querySelectorAll('button')) indicatorObserver.observe(tab);
 positionIndicator();
 
 function iconButton(icon, label) {

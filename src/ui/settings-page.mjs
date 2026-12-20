@@ -3,6 +3,90 @@ import { analysisMethods } from './analysis-options.mjs';
 const $ = id => document.getElementById(id);
 const numeric = new Set(['retractDelay', 'sidebarWidth', 'lessonWidth', 'lineWidth', 'lessonDuration']);
 
+function initializeCategories() {
+  const nav = $('settings-nav');
+  const tabs = [...nav.querySelectorAll('[role="tab"]')];
+  const narrow = matchMedia('(max-width: 740px)');
+  const updateOrientation = () => nav.setAttribute('aria-orientation', narrow.matches ? 'horizontal' : 'vertical');
+  narrow.addEventListener('change', updateOrientation);
+  updateOrientation();
+
+  function select(active) {
+    for (const tab of tabs) {
+      const selected = tab === active;
+      tab.tabIndex = selected ? 0 : -1;
+      tab.setAttribute('aria-selected', String(selected));
+      $(tab.getAttribute('aria-controls')).hidden = !selected;
+    }
+    document.querySelector('.settings-scroll').scrollTop = 0;
+    $('settings-status').textContent = '';
+  }
+  for (const tab of tabs) tab.onclick = () => select(tab);
+  nav.addEventListener('keydown', event => {
+    const i = tabs.indexOf(event.target);
+    if (i < 0 || event.altKey || event.ctrlKey || event.metaKey) return;
+    const stride = narrow.matches ? 3 : 1;
+    const target = {
+      Home: 0, End: tabs.length - 1, ArrowLeft: i - 1, ArrowRight: i + 1,
+      ArrowUp: i - stride, ArrowDown: i + stride,
+    }[event.key];
+    if (target === undefined) return;
+    event.preventDefault();
+    const next = tabs[(target + tabs.length) % tabs.length];
+    select(next);
+    next.focus();
+  });
+}
+
+// The other worktree shares the Electron profile and only retains known settings.json keys.
+// Keep these renderer preferences independent of its schema.
+function initializeAppearance(status, showError) {
+  const storageKey = 'mathpad.ui.appearance.v1';
+  const panel = $('appearance');
+  const radios = [...panel.querySelectorAll('input[type="radio"]')];
+  const defaults = Object.fromEntries(radios.filter(item => item.defaultChecked).map(item => [item.name, item.value]));
+  const current = { ...defaults };
+  let saved;
+  try {
+    saved = JSON.parse(localStorage.getItem(storageKey));
+  } catch {
+    showError('无法读取外观偏好，已使用默认外观。');
+  }
+  for (const radio of radios) {
+    if (saved?.[radio.name] === radio.value) current[radio.name] = radio.value;
+  }
+
+  function render() {
+    Object.assign(document.documentElement.dataset, current);
+    for (const radio of radios) radio.checked = current[radio.name] === radio.value;
+    $('accent-name').textContent = panel.querySelector('[name="accent"]:checked').ariaLabel;
+    $('reset-appearance').disabled = radios.every(item => item.checked === item.defaultChecked);
+  }
+
+  function save(next, message) {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(next));
+    } catch {
+      render();
+      status.textContent = '';
+      showError('外观未能保存，已保留原来的外观。');
+      return;
+    }
+    Object.assign(current, next);
+    render();
+    showError('');
+    status.textContent = message;
+  }
+
+  const reset = message => save(defaults, message);
+  panel.addEventListener('change', ({ target }) => {
+    if (radios.includes(target)) save({ ...current, [target.name]: target.value }, '已保存。');
+  });
+  $('reset-appearance').onclick = () => reset('已恢复默认外观。');
+  render();
+  return reset;
+}
+
 function readLegacyWidths() {
   try {
     return {
@@ -13,6 +97,7 @@ function readLegacyWidths() {
 }
 
 export function initializeSettings(onChange) {
+  initializeCategories();
   const bridge = window.mathPadSettings;
   const methods = $('analysis-methods');
   for (const [key, [label, choices]] of Object.entries(analysisMethods)) {
@@ -101,9 +186,10 @@ export function initializeSettings(onChange) {
       void update({ [key]: value });
     };
   }
-  $('reset-settings').onclick = () => {
-    if (window.confirm('将所有设置恢复为默认值？当前工作台内容会保留。')) {
-      void perform(bridge.reset, '已恢复默认设置。');
+  const resetAppearance = initializeAppearance(status, showError);
+  $('reset-settings').onclick = async () => {
+    if (window.confirm('将所有设置恢复为默认值？当前工作台内容会保留。') && await perform(bridge.reset, '')) {
+      resetAppearance('已恢复默认设置。');
     }
   };
   $('reset-ball-position').onclick = () => { void perform(bridge.resetBallPosition, '悬浮球已回到左侧中间。'); };
