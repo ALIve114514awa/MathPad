@@ -8,7 +8,7 @@
 
 - `main` 仅做算法适配和显示适配。保留现有界面和操作流程，可修复计算、推导、公式排版、图像标注及窗口缩放下的显示问题。
 - `codex/material-workbench` 负责工作台前端重构，包括导航、布局、控件、主题和动效。沿用现有数学计算与推导，保留桌面窗口行为。
-- 本机使用两个 Git 工作树并行开发。`Math pad` 对应 `codex/material-workbench`，同级的 `Math pad - main` 对应 `main`。用 `git worktree list` 核对实际路径，在对应目录内修改、验证、暂存和提交。保持两个目录的分支分配。
+- 本机使用两个 Git 工作树并行开发。`MathPad-UI` 对应 `codex/material-workbench`，同级的 `Math pad - main` 对应 `main`。用 `git worktree list` 核对实际路径，在对应目录内修改、验证、暂存和提交。保持两个目录的分支分配。
 - 开始修改前核对当前分支。跨分支需求拆分提交，算法和显示修复从 `main` 同步到前端分支，避免把前端重构带入 `main`。具体示例见[分支分工](docs/DEVELOPMENT.md#分支分工)。
 
 ## 项目与入口
@@ -19,6 +19,7 @@ Math Pad 是面向课堂的数学演示工作台。教师点击屏幕边缘的�
 - 主窗口生命周期、单实例、托盘和本地资源路由在 `src/main.cjs`。新增本地页面资源时，将对应路径加入这里的资源映射。
 - 悬浮球窗口和拖动入口在 `src/floating-window.cjs`，吸附和收起在 `src/floating-dock.cjs`，外观和输入事件在 `src/ui/floating.*`。悬浮球置顶且不抢焦点。默认启动只显示屏幕左边缘的悬浮球，点击球或托盘图标才打开工作台。
 - `src/settings.cjs` 负责校验和持久化设置。设置页和托盘的「启用悬浮窗」都使用 `showBall`。设置和悬浮球位置保存在 Electron 用户配置目录，分别使用 `settings.json` 和 `floating-window.json`。
+- 设置分类使用 `#settings-nav` 中的标签和对应的 `tabpanel`。外观偏好由 `src/ui/settings-page.mjs` 单独保存在本机工作台的 `localStorage`，避免另一个版本写入设置时覆盖配色和字号。
 - 工作台由 `src/ui/renderer.mjs` 协调。`src/ui/curve-analysis.mjs` 是教材推导的计算入口，由计算线程调用。`src/ui/graph.mjs` 负责绘制曲线和标记已得出的结果。公式处理复用 `src/ui/expression.mjs`、`src/ui/mathml.mjs` 和 `src/ui/python-expression.mjs`。Python 模式使用本地表达式解析器，支持直接输入 `sin(x)`、`sqrt(x)`。
 - 数列与求导的界面入口在 `src/ui/calculator.mjs`，计算通过 `calculation-worker.js` 调用 `calculations.mjs`。导数教学的图像联动和公式分组分别在 `src/ui/derivative-lesson.mjs` 和 `src/ui/derivative-group.mjs`。
 

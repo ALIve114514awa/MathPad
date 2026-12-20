@@ -70,6 +70,8 @@ if (!phase) {
     const awaitPage = (condition, label, timeout) => until(() => js(condition), label, timeout);
     const field = key => `document.querySelector('[data-setting="${key}"]')`;
     const checked = key => js(`${field(key)}.checked`);
+    const appearance = () => js("Array.from(document.querySelectorAll('#appearance input:checked'), item => item.value)");
+    const chooseAppearance = (name, value) => js(`document.querySelector('#appearance [name="${name}"][value="${value}"]').click()`);
     const value = key => js(`${field(key)}.value`);
     const ballWindow = () => BrowserWindow.getAllWindows().find(window => window.getTitle() === 'Math Pad · 悬浮球');
     const toggleBall = () => trayMenu.getMenuItemById('show-floating').click();
@@ -119,6 +121,10 @@ if (!phase) {
       trayMenu.getMenuItemById('show-panel').click();
       await until(() => win.isVisible(), 'The tray could not open the workbench after restart');
       await click('open-settings');
+      assert.deepEqual(await appearance(), ['dark', 'teal', 'large']);
+      assert.equal(await js("getComputedStyle(document.body).fontSize"), '16px');
+      await click('reset-appearance');
+      assert.deepEqual(await appearance(), ['system', 'rose', 'normal']);
       assert.equal(await value('inputMode'), 'python');
       assert.equal(await checked('showGrid'), false);
       assert.equal(await checked('showAxisLabels'), false);
@@ -164,6 +170,14 @@ if (!phase) {
     const normalHeight = await js("document.querySelector('#hand-canvas').clientHeight");
     await click('cancel-formula');
     await click('open-settings');
+    for (const tab of ['window', 'input', 'graph', 'derivative', 'analysis', 'appearance']) {
+      await click('tab-' + tab);
+      assert.equal(await js("document.querySelectorAll('.settings-scroll [role=tabpanel]:not([hidden])').length"), 1);
+      assert.equal(await js("document.querySelector('.settings-scroll [role=tabpanel]:not([hidden])').getAttribute('aria-labelledby')"), 'tab-' + tab);
+    }
+    await js("document.querySelector('#tab-appearance').dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', bubbles:true}))");
+    assert.equal(await js("document.activeElement.id"), 'tab-window');
+    await click('tab-input');
     await change('handHeight', 'tall');
     await click('back-to-workspace');
     await click('open-formula');
@@ -264,6 +278,9 @@ if (!phase) {
     await click('open-settings');
     assert.equal(await value('sidebarWidth'), String(effective + 16));
     win.setContentSize(445, 470); await painted();
+    // Exercise scrolling in a long category. Short categories may fit without scrolling.
+    await click('tab-graph'); await painted();
+    assert.equal(await js("document.getElementById('settings-nav').getAttribute('aria-orientation')"), 'horizontal');
     assert.equal(await js(`(() => {
       const page = document.querySelector('.settings-scroll');
       page.scrollTop = page.scrollHeight;
@@ -272,6 +289,7 @@ if (!phase) {
         && document.querySelector('#reset-settings').getBoundingClientRect().top >= page.getBoundingClientRect().bottom;
     })()`), true);
     win.setContentSize(1080, 770); await painted();
+    await click('tab-appearance');
     await js("document.querySelector('.settings-scroll').scrollTop=0"); await painted();
     fs.writeFileSync(path.join(os.tmpdir(), 'MathPad-settings.png'), (await win.webContents.capturePage()).toPNG());
     log('RETURNS TO SEQUENCE AND DERIVATIVE; ANIMATION SPEED, SEPARATOR SYNC AND NARROW SCROLL PASSED');
@@ -339,7 +357,13 @@ if (!phase) {
     }
     assert.match((await js("window.mathPadSettings.update({openAtStartup:true,showGrid:true})")).error, /设置值无效/);
     const beforeReset = await graphObjectNames();
+    await chooseAppearance('theme', 'light');
+    await chooseAppearance('accent', 'blue');
+    await chooseAppearance('typeSize', 'largest');
+    assert.deepEqual(await appearance(), ['light', 'blue', 'largest']);
+    assert.equal(await js("getComputedStyle(document.body).fontSize"), '18px');
     await reset();
+    assert.deepEqual(await appearance(), ['system', 'rose', 'normal']);
     assert.equal(await checked('showAxisLabels'), true);
     assert.deepEqual(await graphObjectNames(), beforeReset);
     assert.equal(await js('window.ggbApplet.getGridVisible()'), true);
@@ -354,6 +378,9 @@ if (!phase) {
     assert.equal(await js("document.querySelector('#results').textContent"), intersections);
     log('WRITE FAILURE ROLLS BACK; DEFAULTS RESET PREFERENCES AND PRESERVE WORKBENCH');
     await change('closeAction', 'quit');
+    await chooseAppearance('theme', 'dark');
+    await chooseAppearance('accent', 'teal');
+    await chooseAppearance('typeSize', 'large');
     await change('showBall', false);
     await change('inputMode', 'python');
     await change('showGrid', false);
