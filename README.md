@@ -4,6 +4,17 @@ Math Pad 是面向课堂的数学演示工作台。点击屏幕边缘的悬浮�
 
 课堂部署的目标设备是运行 **Windows 10 的希沃大屏**。当前版本 **0.5.2**，交付 **Windows 10 / 11 x64** 便携运行文件。
 
+## 版本与分支
+
+课堂使用请选择 [`main`](https://github.com/ALIve114514awa/MathPad/tree/main)。两个分支都保留已有的 Material 工作台，后续按以下范围维护。
+
+| 分支 | 维护范围 |
+| --- | --- |
+| `main` | 仅做算法适配和显示适配，包括计算与推导、公式排版、坐标标注，以及不同窗口尺寸和系统缩放比例下的显示修复。 |
+| [`codex/material-workbench`](https://github.com/ALIve114514awa/MathPad/tree/codex/material-workbench) | 重构工作台前端，包括导航、面板布局、控件、主题和交互动效。沿用主分支的数学算法与推导。 |
+
+两个分支都使用普通窗口，保留悬浮球、原生标题栏、任务栏最小化与恢复、托盘操作。具体分工见[开发与打包](docs/DEVELOPMENT.md#分支分工)。
+
 ## 直接运行
 
 1. 双击根目录的 **[MathPad.exe](MathPad.exe)**。首次启动会校验并还原引擎。复制程序时，请把 `MathPad.exe`、`portable-manifest.json` 和完整的 `runtime/` 放在同一个可写目录中。
